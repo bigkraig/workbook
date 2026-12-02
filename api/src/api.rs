@@ -120,6 +120,11 @@ async fn observe(request: Request, next: Next) -> Response {
     if route.contains(":email") {
         path = route.clone();
     }
+    // The signed-in address, as the gate forwarded it ("" when it didn't).
+    let email = request.headers().get(access::EMAIL_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .and_then(access::normalize)
+        .unwrap_or_default();
     let agent = request.headers().get(header::USER_AGENT)
         .and_then(|v| v.to_str().ok())
         .map(|a| a.chars().take(60).collect::<String>())
@@ -135,7 +140,7 @@ async fn observe(request: Request, next: Next) -> Response {
     metrics::http_request(&method, &route, status, took);
     let who = response.extensions().get::<Who>().map(|w| w.0).unwrap_or("");
     tracing::info!(method = %method, path = %path, route = %route, status, ms = took.as_millis() as u64,
-        who, request_id = %id, agent = %agent, "request");
+        who, email = %email, request_id = %id, agent = %agent, "request");
     response
 }
 

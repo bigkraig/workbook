@@ -248,7 +248,7 @@ row("Logs")
 logs("Warnings and errors", '{namespace="workbook", level=~"warn|error"} != "client event"', 0, 12, 10,
      description="From every Workbook pod. A line's request_id finds the rest of that request.")
 logs("Failed requests (5xx)", '{namespace="workbook", app="workbook-api"} | json | fields_message="request" | fields_status >= 500'
-     ' | line_format "{{.fields_status}} {{.fields_method}} {{.fields_path}}  {{.fields_ms}} ms  {{.fields_who}}  {{.fields_request_id}}"',
+     ' | line_format "{{.fields_status}} {{.fields_method}} {{.fields_path}}  {{.fields_ms}} ms  {{.fields_who}} {{.fields_email}}  {{.fields_request_id}}"',
      12, 12, 10)
 advance(10)
 

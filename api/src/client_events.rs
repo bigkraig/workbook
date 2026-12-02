@@ -1,8 +1,8 @@
 //! What the web and the iPhone app report about themselves: errors, crashes, hangs, failed API calls and web
 //! vitals (`POST /v1/client-events`). Each event becomes one log line and a count; nothing is stored. It sits
 //! outside the access check (a person who isn't invited can still have a broken page), behind the sign-in gate
-//! like everything else, with a per-caller rate limit. The caller's address is used for that limit only: it is
-//! never logged.
+//! like everything else, with a per-caller rate limit. The event's own log line carries no address; the
+//! request line beside it (same request id) says who sent it.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
