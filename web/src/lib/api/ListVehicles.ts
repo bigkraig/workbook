@@ -1,9 +1,10 @@
+import {apiFetch} from "./http";
 import {IVehicle, Vehicle} from "./types";
 
 const VehiclesUrl = process.env.NEXT_PUBLIC_API_HOST + "/v1/vehicles";
 
 export async function ListVehicles(): Promise<Vehicle[]> {
-  let response = await fetch(VehiclesUrl);
+  let response = await apiFetch(VehiclesUrl);
   if (!response.ok) {
     throw new Error('Something went getting the vehicles');
   }

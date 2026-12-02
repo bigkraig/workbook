@@ -1,5 +1,11 @@
+import {readFileSync} from 'node:fs';
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+    // The released version (web/VERSION), sent with the browser's error and performance reports.
+    env: {
+        NEXT_PUBLIC_APP_VERSION: readFileSync(new URL('./VERSION', import.meta.url), 'utf8').trim(),
+    },
     images: {
         // All images come from the auth-gated API. Next's image optimizer runs server-side
         // and can't carry the user's session, so it gets redirected to login and reports

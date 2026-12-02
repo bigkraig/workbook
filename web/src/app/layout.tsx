@@ -5,6 +5,7 @@ import clsx from "clsx";
 import Script from "next/script";
 import React from "react";
 import {AccessGate} from "@/components/Access/AccessGate";
+import {Reporting} from "@/components/Reporting/Reporting";
 
 export const metadata: Metadata = {
   title: "Workbook",
@@ -19,6 +20,7 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${PorscheNext.variable} ${PlexSans.variable} ${PlexMono.variable}`}>
     <body className={clsx(`font-sans text-ink bg-paper antialiased`)}>
+    <Reporting/>
     <AccessGate>{children}</AccessGate>
     </body>
     </html>

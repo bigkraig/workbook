@@ -1,3 +1,4 @@
+import {apiFetch} from "./http";
 import {Document} from "./types";
 
 const DocumentsUrl = process.env.NEXT_PUBLIC_API_HOST + "/v1/workshop_literature/search";
@@ -12,7 +13,7 @@ export async function SearchDocuments(year: number, vehicle: string, aposNumber:
     documentType: "RL"
   }
 
-  let response = await fetch(url, {
+  let response = await apiFetch(url, {
     method: 'POST',
     headers: {
       'Accept': 'application/json',

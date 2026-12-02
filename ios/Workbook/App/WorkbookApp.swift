@@ -12,6 +12,7 @@ struct WorkbookApp: App {
                 .environment(navigator)
                 .tint(Theme.brass)
                 .preferredColorScheme(.light)
+                .task { Diagnostics.shared.start(baseURL: settings.baseURL) }
         }
     }
 }

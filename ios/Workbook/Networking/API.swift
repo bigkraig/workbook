@@ -45,7 +45,20 @@ struct API {
             request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let method = request.httpMethod ?? "GET"
+        let data: Data, response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch {
+            // A request that never got an answer is worth knowing about; one
+            // that was cancelled (the screen went away) or made offline isn't.
+            if let failure = error as? URLError,
+               ![.cancelled, .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed].contains(failure.code) {
+                ClientEvents.report(ClientEvent(kind: .apiError, message: "\(method) got no answer (\(failure.code.rawValue))",
+                                                route: ClientEvent.route(for: path)), to: settings.baseURL)
+            }
+            throw error
+        }
         guard let http = response as? HTTPURLResponse else { throw APIError.decoding }
         let contentType = http.value(forHTTPHeaderField: "Content-Type") ?? ""
         let bounced = http.url?.host() != settings.baseURL.host()
@@ -66,7 +79,15 @@ struct API {
             throw APIError.forbidden(said)
         }
         if http.statusCode == 400, let said, !said.isEmpty { throw APIError.refused(said) }
-        guard (200..<300).contains(http.statusCode) else { throw APIError.server(http.statusCode) }
+        guard (200..<300).contains(http.statusCode) else {
+            if http.statusCode >= 500 {
+                ClientEvents.report(ClientEvent(kind: .apiError, message: "\(method) → \(http.statusCode)",
+                                                route: ClientEvent.route(for: path),
+                                                requestID: http.value(forHTTPHeaderField: "X-Request-Id")),
+                                    to: settings.baseURL)
+            }
+            throw APIError.server(http.statusCode)
+        }
         return (data, contentType)
     }
 

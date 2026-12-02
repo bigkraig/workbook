@@ -213,6 +213,11 @@ impl ContentStore {
         }
     }
 
+    /// The pool itself, for the metrics samplers.
+    pub fn pool(&self) -> &AnyPool {
+        &self.pool
+    }
+
     pub fn run_migrations(&self, _settings: &Settings) -> Result<()> {
         let migration_dir = if self.is_postgres {
             "migrations/postgres"

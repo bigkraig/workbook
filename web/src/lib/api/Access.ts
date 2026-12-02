@@ -1,3 +1,4 @@
+import {apiFetch} from "./http";
 const Base = process.env.NEXT_PUBLIC_API_HOST + "/v1";
 
 /** Who the signed-in person is to this Workbook. */
@@ -26,7 +27,7 @@ export interface People {
 
 /** Null when the server doesn't say (an older API, or it can't be reached): nothing is held back then. */
 export async function GetMe(): Promise<Me | null> {
-  const response = await fetch(Base + "/me");
+  const response = await apiFetch(Base + "/me");
   if (!response.ok) return null;
   return await response.json();
 }
@@ -37,13 +38,13 @@ async function fail(response: Response, fallback: string): Promise<never> {
 }
 
 export async function ListPeople(): Promise<People> {
-  const response = await fetch(Base + "/invitations");
+  const response = await apiFetch(Base + "/invitations");
   if (!response.ok) await fail(response, "Couldn’t load the list");
   return await response.json();
 }
 
 export async function Invite(email: string, note: string): Promise<Invitation> {
-  const response = await fetch(Base + "/invitations", {
+  const response = await apiFetch(Base + "/invitations", {
     method: "POST",
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify({email, note: note || null}),
@@ -53,6 +54,6 @@ export async function Invite(email: string, note: string): Promise<Invitation> {
 }
 
 export async function RemoveInvitation(email: string): Promise<void> {
-  const response = await fetch(Base + "/invitations/" + encodeURIComponent(email), {method: "DELETE"});
+  const response = await apiFetch(Base + "/invitations/" + encodeURIComponent(email), {method: "DELETE"});
   if (!response.ok && response.status != 404) await fail(response, "Couldn’t remove them");
 }

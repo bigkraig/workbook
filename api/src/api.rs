@@ -6,13 +6,14 @@ use axum::{
     Json,
     Router, routing::delete, routing::get, routing::post,
 };
-use axum::extract::Request;
+use axum::extract::{DefaultBodyLimit, MatchedPath, Request};
 use axum::http::Method;
 use axum::middleware::{self, Next};
 use crate::access::{self, Access, Caller};
+use crate::{client_events, metrics};
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
-use axum::http::{header, HeaderMap};
+use axum::http::{header, HeaderMap, HeaderName, HeaderValue};
 use axum::response::{Html, IntoResponse, Response};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -79,9 +80,71 @@ where
     }
 }
 
+/// Logs as JSON lines (what the log pipeline parses) unless a person is reading them in a terminal. `RUST_LOG`
+/// sets the level; `info` when unset.
+fn init_logging() {
+    use std::io::IsTerminal;
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    if std::io::stdout().is_terminal() {
+        tracing_subscriber::fmt().with_env_filter(filter).init();
+    } else {
+        tracing_subscriber::fmt().json().with_env_filter(filter).init();
+    }
+}
+
+pub const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
+
+/// Who the access check found, left on the response for the request's log line. One of a fixed list.
+#[derive(Clone, Copy)]
+struct Who(&'static str);
+
+/// The outermost layer: gives every request an id (the caller's own when it sent a UUID), times it, counts it and
+/// writes its log line. The id comes back in `X-Request-Id` and is on every line logged while answering.
+async fn observe(request: Request, next: Next) -> Response {
+    use tracing::Instrument;
+    let id = request.headers().get(&REQUEST_ID)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| uuid::Uuid::parse_str(v.trim()).ok())
+        .unwrap_or_else(uuid::Uuid::new_v4);
+    let id_header = HeaderValue::from_str(&id.to_string()).expect("a UUID is a valid header value");
+    let mut path = request.uri().path().to_string();
+    if path == "/healthz" {
+        let mut response = next.run(request).await;
+        response.headers_mut().insert(REQUEST_ID, id_header);
+        return response;
+    }
+    let method = request.method().clone();
+    let route = metrics::route_label(request.extensions().get::<MatchedPath>().map(|m| m.as_str()));
+    // The one path that carries an address (DELETE /v1/invitations/:email) is logged as its template.
+    if route.contains(":email") {
+        path = route.clone();
+    }
+    let agent = request.headers().get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .map(|a| a.chars().take(60).collect::<String>())
+        .unwrap_or_default();
+    let started = std::time::Instant::now();
+    let in_flight = metrics::in_flight();
+    let span = tracing::info_span!("request", request_id = %id);
+    let mut response = next.run(request).instrument(span).await;
+    drop(in_flight);
+    let took = started.elapsed();
+    response.headers_mut().insert(REQUEST_ID, id_header);
+    let status = response.status().as_u16();
+    metrics::http_request(&method, &route, status, took);
+    let who = response.extensions().get::<Who>().map(|w| w.0).unwrap_or("");
+    tracing::info!(method = %method, path = %path, route = %route, status, ms = took.as_millis() as u64,
+        who, request_id = %id, agent = %agent, "request");
+    response
+}
+
 pub async fn serve(bind_address: &String, api: Api) -> Result<(), anyhow::Error> {
-    // initialize tracing
-    tracing_subscriber::fmt::init();
+    init_logging();
+    metrics::spawn_listener().await;
+    tokio::spawn(metrics::sample_pool(api.content_store.pool().clone()));
+    tokio::spawn(metrics::product_loop(api.content_store.pool().clone()));
+    tracing::info!(version = metrics::version(), "workbook api starting");
 
     let shared_state = Arc::new(api);
 
@@ -130,9 +193,13 @@ pub async fn serve(bind_address: &String, api: Api) -> Result<(), anyhow::Error>
     let app = Router::new()
         .route("/v1/app/session", get(app_session))
         .route("/v1/me", get(me))
+        .route("/v1/client-events", post(client_events::report).layer(DefaultBodyLimit::max(client_events::MAX_BODY_BYTES)))
+        // For the pod's probes; no Ingress routes it (only /v1 is public).
+        .route("/healthz", get(|| async { "ok" }))
         .merge(guarded)
         .layer(ServiceBuilder::new().layer(CompressionLayer::new()))
-        .layer(CorsLayer::permissive())
+        .layer(CorsLayer::permissive().expose_headers([REQUEST_ID]))
+        .layer(middleware::from_fn(observe))
         .with_state(shared_state);
 
     let listener = tokio::net::TcpListener::bind(&bind_address).await.unwrap();
@@ -404,13 +471,26 @@ async fn guard(State(state): State<Arc<Api>>, request: Request, next: Next) -> R
     if request.method() == Method::OPTIONS {
         return next.run(request).await;
     }
-    match state.access.caller(request.headers(), &state.content_store) {
+    let caller = state.access.caller(request.headers(), &state.content_store);
+    let who = match &caller {
+        Ok(Caller::Open) => "open",
+        Ok(Caller::Owner(_)) => "owner",
+        Ok(Caller::Invited(_)) => "invited",
+        Ok(Caller::Stranger(_)) => "stranger",
+        Ok(Caller::Locked) => "locked",
+        Ok(Caller::Unknown) => "unknown",
+        Err(_) => "error",
+    };
+    metrics::access(who);
+    let mut response = match caller {
         Ok(caller) if caller.allowed() => next.run(request).await,
         Ok(Caller::Stranger(email)) => (StatusCode::FORBIDDEN, not_invited(&email)).into_response(),
         Ok(Caller::Locked) => (StatusCode::FORBIDDEN, LOCKED).into_response(),
         Ok(_) => (StatusCode::UNAUTHORIZED, "Sign in to use Workbook.").into_response(),
         Err(err) => AppError(err).into_response(),
-    }
+    };
+    response.extensions_mut().insert(Who(who));
+    response
 }
 
 const LOCKED: &str = "This Workbook has no owner set up on the server, so nobody can get in. Its administrator needs to fix the server's configuration.";
