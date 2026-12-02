@@ -38,6 +38,10 @@ struct RootView: View {
         .background(Theme.ink.ignoresSafeArea())
         .onHingeChange { _, context in hinge = context.hinge }
         .fullScreenCover(isPresented: $settings.needsLogin) { SignInView() }
+        .fullScreenCover(isPresented: Binding(get: { settings.notInvited != nil && !settings.needsLogin },
+                                              set: { if !$0 { settings.notInvited = nil } })) {
+            NotInvitedView()
+        }
         .onOpenURL { url in
             Task { await navigator.open(link: url, api: API(settings: settings)) }
         }

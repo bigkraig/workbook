@@ -11,6 +11,8 @@ struct VehicleListView: View {
     @Environment(Navigator.self) private var navigator
     @State private var vehicles: Loadable<[Vehicle]> = .loading
     @State private var showSettings = false
+    /// Signed in, but the server says this address hasn't been invited.
+    @State private var notInvited = false
 
     /// The cars to show: what was just loaded, or what we knew from last time.
     private var garageState: Loadable<[Vehicle]> {
@@ -74,7 +76,8 @@ struct VehicleListView: View {
             case .loading:
                 ProgressView().tint(.white).frame(maxWidth: .infinity).padding(40)
             case .failed(let message):
-                StatusView(systemImage: "wifi.exclamationmark", title: "Couldn't load vehicles",
+                StatusView(systemImage: notInvited ? "person.crop.circle.badge.questionmark" : "wifi.exclamationmark",
+                           title: notInvited ? "You're not on the list yet" : "Couldn't load vehicles",
                            message: message) { Task { await load() } }
                     .colorScheme(.dark)
             case .loaded(let vehicles):
@@ -169,8 +172,13 @@ struct VehicleListView: View {
             let fresh = try await API(settings: settings).vehicles()
             navigator.vehicles = fresh
             vehicles = .loaded(fresh)
+            notInvited = false
         }
         catch APIError.notSignedIn { vehicles = .loading }
+        catch let error as APIError {
+            if case .forbidden = error { notInvited = true } else { notInvited = false }
+            vehicles = .failed(error.localizedDescription)
+        }
         catch { vehicles = .failed(error.localizedDescription) }
     }
 }
@@ -324,10 +332,21 @@ struct SettingsView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(\.dismiss) private var dismiss
     @State private var server = ""
+    @State private var me: Me?
 
     var body: some View {
         NavigationStack {
             Form {
+                if let me, me.email != nil || me.owner {
+                    Section("Account") {
+                        if let email = me.email {
+                            LabeledContent("Signed in as", value: email)
+                        }
+                        if me.owner {
+                            NavigationLink("People") { PeopleView(me: me) }
+                        }
+                    }
+                }
                 Section {
                     TextField("Server", text: $server)
                         .keyboardType(.URL)
@@ -360,6 +379,7 @@ struct SettingsView: View {
                 }
             }
             .onAppear { server = settings.serverURL }
+            .task { me = await API(settings: settings).me() }
         }
     }
 }

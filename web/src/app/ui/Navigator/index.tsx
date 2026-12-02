@@ -9,19 +9,30 @@ import {HREF} from "@/lib";
 import Image from "next/image";
 import {MarqueBadge} from "./MarqueBadge";
 import {WorkbookMark} from "@/app/ui/WorkbookMark";
+import {useMe} from "@/components/Access/AccessGate";
 
 const key = "navigator_position"
 const navigatorDiv = "navigator"
 
 function RootHeader() {
+  const {data: me} = useMe();
   return (
-    <Link href="/" className={clsx("block bg-ink px-6 py-6 md:py-8 text-center border-b border-white/10")}>
-      <div className={clsx("flex justify-center text-white")}>
-        <WorkbookMark className={clsx("h-9 w-9 md:h-11 md:w-11")}/>
-      </div>
-      <p className={clsx("mt-2.5 font-mono text-base md:text-lg uppercase tracking-[0.32em] text-white")}>Workbook</p>
-      <p className={clsx("mt-1 text-[11px] text-white/45")}>Service reference</p>
-    </Link>
+    <div className={clsx("relative bg-ink border-b border-white/10")}>
+      <Link href="/" className={clsx("block px-6 py-6 md:py-8 text-center")}>
+        <div className={clsx("flex justify-center text-white")}>
+          <WorkbookMark className={clsx("h-9 w-9 md:h-11 md:w-11")}/>
+        </div>
+        <p className={clsx("mt-2.5 font-mono text-base md:text-lg uppercase tracking-[0.32em] text-white")}>Workbook</p>
+        <p className={clsx("mt-1 text-[11px] text-white/45")}>Service reference</p>
+      </Link>
+      {/* Owners manage who else gets in. */}
+      {me?.owner && (
+        <Link href="/people" className={clsx("absolute right-2 top-2 rounded-sm px-2 py-1 text-[11px] uppercase tracking-wide text-white/55",
+                                             "transition-colors hover:bg-white/10 hover:text-white")}>
+          People
+        </Link>
+      )}
+    </div>
   )
 }
 

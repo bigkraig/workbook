@@ -93,7 +93,25 @@ host = "http://localhost:3030"
 
 Environment variables use `WORKBOOK_` prefix to override config settings.
 
+## Access
+
+The sign-in gate in front of the deployment (oauth2-proxy, Sign in with Apple) says who is asking: it forwards the
+verified email as `X-Auth-Request-Email`. `src/access.rs` decides whether they get in. With `[access] owners` set in
+config.toml, every content route needs that header and serves only an owner or an address in the `invitations` table
+(401 with no identity, 403 with the reason when not invited); owners manage the list (web `/people`, iOS Settings →
+People). With no owners configured the API serves whoever reaches it (local development). The API trusts that header,
+so it must only be reachable through the gate. `dev_email` stands in for the header locally; never set it in a deployment.
+
+```toml
+[access]
+owners = ["you@example.com"]
+# dev_email = "you@example.com"   # local only
+```
+
 ## API Endpoints
+
+- `GET /v1/me` - Who the caller is: email, allowed, owner, invite_only
+- `GET /v1/invitations`, `POST /v1/invitations`, `DELETE /v1/invitations/:email` - Owners: list, invite, remove
 
 - `GET /v1/vehicles` - List vehicles
 - `GET /v1/vehicles/:year/:model` - Vehicle details

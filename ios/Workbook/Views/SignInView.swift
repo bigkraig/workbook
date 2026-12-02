@@ -75,8 +75,14 @@ struct SignInView: View {
             settings.signedIn()
         } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
             // Closed the sheet; stay on this screen.
-        } catch APIError.forbidden {
-            message = "This Apple ID isn't allowed to use Workbook."
+        } catch let error as APIError {
+            if case .forbidden = error {
+                // Signed in, but not invited: the not-invited screen takes over.
+                settings.needsLogin = false
+            } else {
+                settings.needsLogin = true
+                message = "Sign-in didn't complete. \(error.localizedDescription)"
+            }
         } catch {
             settings.needsLogin = true
             message = "Sign-in didn't complete. \(error.localizedDescription)"

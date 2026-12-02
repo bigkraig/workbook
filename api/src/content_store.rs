@@ -1135,3 +1135,79 @@ impl ContentStore {
         Ok(())
     }
 }
+
+/// Someone invited to use this Workbook (see `access.rs`).
+#[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
+pub struct Invitation {
+    pub email: String,
+    pub note: Option<String>,
+    /// Who sent it.
+    pub invited_by: Option<String>,
+    /// Unix seconds.
+    pub created_at: i64,
+    /// Unix seconds of their first request; null until they have signed in.
+    pub accepted_at: Option<i64>,
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+impl ContentStore {
+    /// Everyone invited, the ones who haven't signed in yet first.
+    pub fn list_invitations(&self) -> Result<Vec<Invitation>> {
+        let rows = block(
+            sqlx::query_as::<_, Invitation>(
+                "SELECT email, note, invited_by, created_at, accepted_at FROM invitations \
+                 ORDER BY CASE WHEN accepted_at IS NULL THEN 0 ELSE 1 END, created_at DESC")
+            .fetch_all(&self.pool)
+        )?;
+        Ok(rows)
+    }
+
+    pub fn get_invitation(&self, email: &str) -> Result<Option<Invitation>> {
+        let q = self.q("SELECT email, note, invited_by, created_at, accepted_at FROM invitations WHERE email = ?");
+        Ok(block(
+            sqlx::query_as::<_, Invitation>(AssertSqlSafe(q.as_str()))
+            .bind(email)
+            .fetch_optional(&self.pool)
+        )?)
+    }
+
+    /// Inviting an address again keeps the first invitation (and takes a new note, if one is given).
+    pub fn add_invitation(&self, email: &str, note: Option<&str>, invited_by: Option<&str>) -> Result<()> {
+        let q = self.q("INSERT INTO invitations (email, note, invited_by, created_at) VALUES (?, ?, ?, ?) \
+                 ON CONFLICT(email) DO UPDATE SET note = COALESCE(excluded.note, invitations.note)");
+        block(
+            sqlx::query(AssertSqlSafe(q.as_str()))
+            .bind(email)
+            .bind(note)
+            .bind(invited_by)
+            .bind(now())
+            .execute(&self.pool)
+        )?;
+        Ok(())
+    }
+
+    /// True when there was an invitation to remove.
+    pub fn remove_invitation(&self, email: &str) -> Result<bool> {
+        let q = self.q("DELETE FROM invitations WHERE email = ?");
+        let done = block(
+            sqlx::query(AssertSqlSafe(q.as_str()))
+            .bind(email)
+            .execute(&self.pool)
+        )?;
+        Ok(done.rows_affected() > 0)
+    }
+
+    pub fn accept_invitation(&self, email: &str) -> Result<()> {
+        let q = self.q("UPDATE invitations SET accepted_at = ? WHERE email = ? AND accepted_at IS NULL");
+        block(
+            sqlx::query(AssertSqlSafe(q.as_str()))
+            .bind(now())
+            .bind(email)
+            .execute(&self.pool)
+        )?;
+        Ok(())
+    }
+}

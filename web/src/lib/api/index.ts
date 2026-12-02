@@ -14,3 +14,6 @@ export {GetToolData} from "./GetToolData";
 export {GetTranslations} from "./GetTranslations";
 export {GetMediaImageUrl} from "./GetMediaImageUrl";
 export type {Vehicle, Document, IDocument, IWorkshopLiterature, WorkshopLiterature} from './types';
+
+export {GetMe, ListPeople, Invite, RemoveInvitation} from "./Access";
+export type {Me, Invitation, People} from "./Access";

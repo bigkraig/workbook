@@ -3,15 +3,19 @@ import Foundation
 enum APIError: LocalizedError {
     /// The request was bounced to the Sign in with Apple gate.
     case notSignedIn
-    /// Signed in, but this Apple ID isn't on the server's allowlist.
-    case forbidden
+    /// Signed in, but not let in: the server's own words on why (not invited,
+    /// or not an owner).
+    case forbidden(String?)
+    /// The server turned the request down and said why.
+    case refused(String)
     case server(Int)
     case decoding
 
     var errorDescription: String? {
         switch self {
         case .notSignedIn: return "Sign in to continue."
-        case .forbidden: return "This Apple ID isn't allowed to use Workbook."
+        case .forbidden(let said): return said ?? "This Apple ID isn't allowed to use Workbook."
+        case .refused(let said): return said
         case .server(let code): return "The server returned an error (\(code))."
         case .decoding: return "The server sent something unexpected."
         }
@@ -32,9 +36,10 @@ struct API {
     /// Fetch raw bytes. A response that isn't from our host (the gate
     /// redirected to Apple) or is HTML where data was expected means the
     /// session is missing or expired.
-    func data(_ path: String, query: [URLQueryItem] = [], post body: Data? = nil) async throws -> (Data, String) {
+    func data(_ path: String, query: [URLQueryItem] = [], post body: Data? = nil, method: String? = nil) async throws -> (Data, String) {
         var request = URLRequest(url: url(path, query: query))
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let method { request.httpMethod = method }
         if let body {
             request.httpMethod = "POST"
             request.httpBody = body
@@ -48,7 +53,19 @@ struct API {
             await MainActor.run { settings.needsLogin = true }
             throw APIError.notSignedIn
         }
-        if http.statusCode == 403 { throw APIError.forbidden }
+        // The API explains a refusal in plain text.
+        let said = contentType.hasPrefix("text/plain")
+            ? String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        if http.statusCode == 403 {
+            let said = said.flatMap { $0.isEmpty ? nil : $0 }
+            // Refused content means this address isn't invited (managing the
+            // list is refused for a different reason: not an owner).
+            if !path.hasPrefix("/v1/invitations") {
+                await MainActor.run { settings.notInvited = said ?? "This Apple ID isn't allowed to use Workbook." }
+            }
+            throw APIError.forbidden(said)
+        }
+        if http.statusCode == 400, let said, !said.isEmpty { throw APIError.refused(said) }
         guard (200..<300).contains(http.statusCode) else { throw APIError.server(http.statusCode) }
         return (data, contentType)
     }
@@ -100,6 +117,29 @@ struct API {
             throw APIError.decoding
         }
         return WorkshopDocument(json: object)
+    }
+
+    // MARK: - Access
+
+    /// Who the signed-in person is to this server. Nil from a server that
+    /// doesn't say (an older one).
+    func me() async -> Me? {
+        try? await json(Me.self, "/v1/me")
+    }
+
+    func people() async throws -> People {
+        try await json(People.self, "/v1/invitations")
+    }
+
+    func invite(email: String, note: String) async throws {
+        let body = try JSONSerialization.data(withJSONObject: ["email": email, "note": note])
+        _ = try await data("/v1/invitations", post: body)
+    }
+
+    func removeInvitation(_ email: String) async throws {
+        // The address is one path segment; URLComponents escapes what needs it.
+        do { _ = try await data("/v1/invitations/\(email)", method: "DELETE") }
+        catch APIError.server(404) { /* already gone */ }
     }
 
     func translations() async throws -> [String: String] {

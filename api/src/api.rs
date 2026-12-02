@@ -4,8 +4,12 @@ use std::sync::Arc;
 use axum::{
     http::StatusCode,
     Json,
-    Router, routing::get, routing::post,
+    Router, routing::delete, routing::get, routing::post,
 };
+use axum::extract::Request;
+use axum::http::Method;
+use axum::middleware::{self, Next};
+use crate::access::{self, Access, Caller};
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap};
@@ -30,6 +34,7 @@ pub struct ApiArgs {}
 pub struct Api {
     content_store: ContentStore,
     settings: Settings,
+    access: Access,
 }
 
 impl Api {
@@ -38,6 +43,7 @@ impl Api {
 
         Api {
             settings: settings.clone(),
+            access: Access::new(&settings.access),
             content_store,
         }
     }
@@ -110,12 +116,21 @@ pub async fn serve(bind_address: &String, api: Api) -> Result<(), anyhow::Error>
         .route("/tool_image/:image_id", get(get_tool_image))
         .route("/translations", get(get_translations));
 
-    let app = Router::new()
-        .route("/v1/app/session", get(app_session))
+    // Everything that serves content, for people who are let in (see `access.rs`).
+    let guarded = Router::new()
         .nest("/v1/vehicles", vehicles_routes)
         .nest("/v1/vehicle_component_tree", vehicle_component_tree_routes)
         .nest("/v1/workshop_literature", workshop_literature_routes)
         .nest("/v1/content", content_routes)
+        .route("/v1/invitations", get(list_invitations).post(create_invitation))
+        .route("/v1/invitations/:email", delete(delete_invitation))
+        .layer(middleware::from_fn_with_state(shared_state.clone(), guard));
+
+    // Open to anyone the sign-in gate lets through, so a person who isn't invited can be told so.
+    let app = Router::new()
+        .route("/v1/app/session", get(app_session))
+        .route("/v1/me", get(me))
+        .merge(guarded)
         .layer(ServiceBuilder::new().layer(CompressionLayer::new()))
         .layer(CorsLayer::permissive())
         .with_state(shared_state);
@@ -382,6 +397,120 @@ async fn get_tree_node(State(state): State<Arc<Api>>, Path(node_id): Path<i32>) 
     Ok(Json(result))
 }
 
+
+/// Serves the request only for someone who is let in.
+async fn guard(State(state): State<Arc<Api>>, request: Request, next: Next) -> Response {
+    // A CORS preflight carries no credentials and reveals nothing.
+    if request.method() == Method::OPTIONS {
+        return next.run(request).await;
+    }
+    match state.access.caller(request.headers(), &state.content_store) {
+        Ok(caller) if caller.allowed() => next.run(request).await,
+        Ok(Caller::Stranger(email)) => (StatusCode::FORBIDDEN, not_invited(&email)).into_response(),
+        Ok(_) => (StatusCode::UNAUTHORIZED, "Sign in to use Workbook.").into_response(),
+        Err(err) => AppError(err).into_response(),
+    }
+}
+
+fn not_invited(email: &str) -> String {
+    format!("This Workbook is invite-only. Ask its owner to invite {email}. \
+             If you signed in with Apple and chose Hide My Email, that private address is the one to invite.")
+}
+
+#[derive(Serialize)]
+struct MeResponse {
+    /// The signed-in address; null when access isn't managed by the API.
+    email: Option<String>,
+    /// May see the manuals.
+    allowed: bool,
+    /// May invite people and take their access away.
+    owner: bool,
+    /// True when the API keeps the list of who gets in.
+    invite_only: bool,
+    /// What to tell someone who isn't allowed.
+    message: Option<String>,
+}
+
+async fn me(State(state): State<Arc<Api>>, headers: HeaderMap) -> Result<Response, AppError> {
+    let caller = state.access.caller(&headers, &state.content_store)?;
+    if caller == Caller::Unknown {
+        return Ok((StatusCode::UNAUTHORIZED, "Sign in to use Workbook.").into_response());
+    }
+    let message = match &caller {
+        Caller::Stranger(email) => Some(not_invited(email)),
+        _ => None,
+    };
+    Ok(Json(MeResponse {
+        email: caller.email().map(str::to_string),
+        allowed: caller.allowed(),
+        owner: caller.is_owner(),
+        invite_only: state.access.managed(),
+        message,
+    }).into_response())
+}
+
+#[derive(Serialize)]
+struct PeopleResponse {
+    /// Always have access; set in the server's configuration.
+    owners: Vec<String>,
+    invitations: Vec<crate::content_store::Invitation>,
+}
+
+#[derive(Deserialize)]
+struct InvitationInput {
+    email: String,
+    /// A word on who this is, for the list.
+    note: Option<String>,
+}
+
+/// The owner making this request, or the refusal to send instead.
+fn owner(state: &Api, headers: &HeaderMap) -> Result<String, Response> {
+    match state.access.caller(headers, &state.content_store) {
+        Ok(Caller::Owner(email)) => Ok(email),
+        Ok(_) => Err((StatusCode::FORBIDDEN, "Only an owner of this Workbook can manage who has access.").into_response()),
+        Err(err) => Err(AppError(err).into_response()),
+    }
+}
+
+async fn list_invitations(State(state): State<Arc<Api>>, headers: HeaderMap) -> Result<Response, AppError> {
+    if let Err(refusal) = owner(&state, &headers) {
+        return Ok(refusal);
+    }
+    Ok(Json(PeopleResponse {
+        owners: state.settings.access.owners.iter().filter_map(|e| access::normalize(e)).collect(),
+        invitations: state.content_store.list_invitations()?,
+    }).into_response())
+}
+
+/// Invites an address: it is let in from its next request. Inviting it again changes nothing.
+async fn create_invitation(State(state): State<Arc<Api>>, headers: HeaderMap, Json(input): Json<InvitationInput>) -> Result<Response, AppError> {
+    let by = match owner(&state, &headers) {
+        Ok(email) => email,
+        Err(refusal) => return Ok(refusal),
+    };
+    let Some(email) = access::normalize(&input.email) else {
+        return Ok((StatusCode::BAD_REQUEST, "That doesn't look like an email address.").into_response());
+    };
+    if state.access.is_owner(&email) {
+        return Ok((StatusCode::BAD_REQUEST, "That address is an owner and already has access.").into_response());
+    }
+    let note = input.note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
+    state.content_store.add_invitation(&email, note.as_deref(), Some(&by))?;
+    state.access.forget(&email);
+    let invitation = state.content_store.get_invitation(&email)?;
+    Ok((StatusCode::CREATED, Json(invitation)).into_response())
+}
+
+/// Takes someone's access away, from their next request.
+async fn delete_invitation(State(state): State<Arc<Api>>, headers: HeaderMap, Path(email): Path<String>) -> Result<Response, AppError> {
+    if let Err(refusal) = owner(&state, &headers) {
+        return Ok(refusal);
+    }
+    let email = email.trim().to_lowercase();
+    let removed = state.content_store.remove_invitation(&email)?;
+    state.access.forget(&email);
+    Ok(if removed { StatusCode::NO_CONTENT } else { StatusCode::NOT_FOUND }.into_response())
+}
 
 /// Hands the caller's login-gate session to the native app.
 ///

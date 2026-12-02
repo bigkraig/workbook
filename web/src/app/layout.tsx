@@ -4,6 +4,7 @@ import {PorscheNext, PlexSans, PlexMono} from "@/lib/fonts";
 import clsx from "clsx";
 import Script from "next/script";
 import React from "react";
+import {AccessGate} from "@/components/Access/AccessGate";
 
 export const metadata: Metadata = {
   title: "Workbook",
@@ -18,7 +19,7 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${PorscheNext.variable} ${PlexSans.variable} ${PlexMono.variable}`}>
     <body className={clsx(`font-sans text-ink bg-paper antialiased`)}>
-    {children}
+    <AccessGate>{children}</AccessGate>
     </body>
     </html>
   );

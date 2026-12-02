@@ -155,3 +155,43 @@ struct WorkshopDocument {
         }
     }
 }
+
+/// Who the signed-in person is to this server (`/v1/me`).
+struct Me: Codable, Hashable {
+    let email: String?
+    let allowed: Bool
+    /// May invite people and take their access away.
+    let owner: Bool
+    let inviteOnly: Bool
+    let message: String?
+
+    enum CodingKeys: String, CodingKey {
+        case email, allowed, owner, message
+        case inviteOnly = "invite_only"
+    }
+}
+
+/// Someone invited to use this Workbook.
+struct Invitation: Codable, Hashable, Identifiable {
+    let email: String
+    let note: String?
+    let invitedBy: String?
+    /// Unix seconds.
+    let createdAt: Double
+    /// Unix seconds of their first visit; nil until they have signed in.
+    let acceptedAt: Double?
+
+    var id: String { email }
+
+    enum CodingKeys: String, CodingKey {
+        case email, note
+        case invitedBy = "invited_by"
+        case createdAt = "created_at"
+        case acceptedAt = "accepted_at"
+    }
+}
+
+struct People: Codable {
+    let owners: [String]
+    let invitations: [Invitation]
+}

@@ -18,6 +18,9 @@ final class AppSettings {
     /// Set when a request bounced off the login gate; RootView presents the
     /// login sheet while this is true.
     var needsLogin = false
+    /// Set when the server says the signed-in address hasn't been invited (its
+    /// own words); RootView covers the app with that while it is set.
+    var notInvited: String?
     /// Bumped after login/logout so screens reload.
     var sessionGeneration = 0
 
@@ -39,6 +42,7 @@ final class AppSettings {
 
     func signedIn() {
         needsLogin = false
+        notInvited = nil
         sessionGeneration += 1
     }
 
@@ -46,6 +50,7 @@ final class AppSettings {
         if let cookies = HTTPCookieStorage.shared.cookies {
             cookies.forEach { HTTPCookieStorage.shared.deleteCookie($0) }
         }
+        notInvited = nil
         needsLogin = true
         sessionGeneration += 1
     }
