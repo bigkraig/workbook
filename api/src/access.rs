@@ -3,7 +3,8 @@
 //! The sign-in gate in front of the API establishes who is asking: it forwards the verified
 //! email of the signed-in person as `X-Auth-Request-Email` (and strips anything a client sends
 //! under that name). This module decides whether that person gets in: owners (config) always,
-//! anyone else only while their address is in `invitations`.
+//! anyone else only while their address is in `invitations`. It fails closed: with no owners
+//! configured nobody gets in, and only an explicit `open = true` serves everyone.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -22,8 +23,10 @@ const REMEMBER: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Caller {
-    /// Access isn't managed here (no owners configured): everyone who reaches the API is served.
+    /// A development server set to `open`: everyone who reaches the API is served.
     Open,
+    /// No owners are configured, so nobody gets in.
+    Locked,
     /// The gate didn't say who this is.
     Unknown,
     Owner(String),
@@ -51,6 +54,7 @@ impl Caller {
 
 pub struct Access {
     owners: Vec<String>,
+    open: bool,
     dev_email: Option<String>,
     remembered: Mutex<HashMap<String, (bool, Instant)>>,
 }
@@ -59,14 +63,15 @@ impl Access {
     pub fn new(settings: &AccessSettings) -> Self {
         Access {
             owners: settings.owners.iter().filter_map(|e| normalize(e)).collect(),
+            open: settings.open,
             dev_email: settings.dev_email.as_deref().and_then(normalize),
             remembered: Mutex::new(HashMap::new()),
         }
     }
 
-    /// True when this API decides who gets in.
+    /// True when this API decides who gets in (always, except a development server set to `open`).
     pub fn managed(&self) -> bool {
-        !self.owners.is_empty()
+        !self.open
     }
 
     pub fn is_owner(&self, email: &str) -> bool {
@@ -76,6 +81,10 @@ impl Access {
     pub fn caller(&self, headers: &HeaderMap, store: &ContentStore) -> anyhow::Result<Caller> {
         if !self.managed() {
             return Ok(Caller::Open);
+        }
+        // Closed by default: a server that doesn't know its owners lets nobody in.
+        if self.owners.is_empty() {
+            return Ok(Caller::Locked);
         }
         let email = headers.get(EMAIL_HEADER)
             .and_then(|v| v.to_str().ok())
@@ -130,12 +139,16 @@ mod tests {
     }
 
     #[test]
-    fn unmanaged_without_owners() {
+    fn closed_unless_told_otherwise() {
+        // Nothing configured: managed, and (see `caller`) locked to everyone.
         let access = Access::new(&AccessSettings::default());
-        assert!(!access.managed());
-        let access = Access::new(&AccessSettings { owners: vec![" Owner@Example.com".into()], dev_email: None });
+        assert!(access.managed());
+        assert!(access.owners.is_empty());
+        let access = Access::new(&AccessSettings { owners: vec![" Owner@Example.com".into()], ..Default::default() });
         assert!(access.managed());
         assert!(access.is_owner("owner@example.com"));
         assert!(!access.is_owner("other@example.com"));
+        let access = Access::new(&AccessSettings { open: true, ..Default::default() });
+        assert!(!access.managed());
     }
 }

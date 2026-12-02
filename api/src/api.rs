@@ -407,10 +407,13 @@ async fn guard(State(state): State<Arc<Api>>, request: Request, next: Next) -> R
     match state.access.caller(request.headers(), &state.content_store) {
         Ok(caller) if caller.allowed() => next.run(request).await,
         Ok(Caller::Stranger(email)) => (StatusCode::FORBIDDEN, not_invited(&email)).into_response(),
+        Ok(Caller::Locked) => (StatusCode::FORBIDDEN, LOCKED).into_response(),
         Ok(_) => (StatusCode::UNAUTHORIZED, "Sign in to use Workbook.").into_response(),
         Err(err) => AppError(err).into_response(),
     }
 }
+
+const LOCKED: &str = "This Workbook has no owner set up on the server, so nobody can get in. Its administrator needs to fix the server's configuration.";
 
 fn not_invited(email: &str) -> String {
     format!("This Workbook is invite-only. Ask its owner to invite {email}. \
@@ -438,6 +441,7 @@ async fn me(State(state): State<Arc<Api>>, headers: HeaderMap) -> Result<Respons
     }
     let message = match &caller {
         Caller::Stranger(email) => Some(not_invited(email)),
+        Caller::Locked => Some(LOCKED.to_string()),
         _ => None,
     };
     Ok(Json(MeResponse {

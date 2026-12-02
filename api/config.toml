@@ -29,3 +29,7 @@ pcss_import = false
 [api]
 bind_address = "0.0.0.0:3030"
 host = "http://localhost:3030"
+
+# Local development: no sign-in gate in front, so serve everyone.
+[access]
+open = true
