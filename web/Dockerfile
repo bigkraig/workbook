@@ -41,6 +41,12 @@ WORKDIR /app
 
 ENV NODE_ENV=production
 
+# The standalone server only needs `node`. Drop the base image's npm, npx, corepack and yarn so
+# their bundled dependencies (e.g. cross-spawn) don't ship or show up in CVE scans. apk upgrade
+# picks up Alpine security fixes published after the pinned base digest.
+RUN apk upgrade --no-cache && rm -rf /usr/local/lib/node_modules /opt/yarn-* \
+      /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
+
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nextjs
 
