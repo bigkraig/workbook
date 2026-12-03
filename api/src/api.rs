@@ -10,7 +10,7 @@ use axum::extract::{DefaultBodyLimit, MatchedPath, Request};
 use axum::http::Method;
 use axum::middleware::{self, Next};
 use crate::access::{self, Access, Caller};
-use crate::{client_events, metrics};
+use crate::{client_events, limits, metrics, telemetry};
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue};
@@ -40,7 +40,7 @@ pub struct Api {
 
 impl Api {
     pub fn new(settings: &Settings, _args: &ApiArgs) -> Self {
-        let content_store = ContentStore::new(&settings);
+        let content_store = ContentStore::serving(&settings);
 
         Api {
             settings: settings.clone(),
@@ -81,16 +81,37 @@ where
 }
 
 /// Logs as JSON lines (what the log pipeline parses) unless a person is reading them in a terminal. `RUST_LOG`
-/// sets the level; `info` when unset.
-fn init_logging() {
+/// sets the level; `info` when unset. Starts traces too when `WORKBOOK_OTLP_ENDPOINT` is set: keep what comes back
+/// until the end, to send the last spans.
+fn init_logging() -> Option<telemetry::Telemetry> {
     use std::io::IsTerminal;
+    use tracing_subscriber::prelude::*;
+    let telemetry = telemetry::start();
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    let registry = tracing_subscriber::registry().with(filter).with(telemetry.as_ref().map(|t| t.layer()));
     if std::io::stdout().is_terminal() {
-        tracing_subscriber::fmt().with_env_filter(filter).init();
+        registry.with(tracing_subscriber::fmt::layer()).init();
     } else {
-        tracing_subscriber::fmt().json().with_env_filter(filter).init();
+        registry.with(tracing_subscriber::fmt::layer().json()).init();
     }
+    telemetry
+}
+
+/// Resolves when the pod is told to stop (SIGTERM) or a person presses Ctrl-C.
+async fn stop_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        if let Ok(mut term) = signal(SignalKind::terminate()) {
+            tokio::select! {
+                _ = term.recv() => {}
+                _ = tokio::signal::ctrl_c() => {}
+            }
+            return;
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 pub const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
@@ -131,21 +152,25 @@ async fn observe(request: Request, next: Next) -> Response {
         .unwrap_or_default();
     let started = std::time::Instant::now();
     let in_flight = metrics::in_flight();
-    let span = tracing::info_span!("request", request_id = %id);
-    let mut response = next.run(request).instrument(span).await;
+    // Every line logged while answering carries the id (and, with tracing on, the trace's).
+    let span = tracing::info_span!("request", request_id = %id, trace_id = tracing::field::Empty,
+        otel.name = tracing::field::Empty, otel.kind = tracing::field::Empty);
+    let trace_id = telemetry::request_started(&span, method.as_str(), &route, request.headers()).unwrap_or_default();
+    let mut response = next.run(request).instrument(span.clone()).await;
     drop(in_flight);
     let took = started.elapsed();
     response.headers_mut().insert(REQUEST_ID, id_header);
     let status = response.status().as_u16();
     metrics::http_request(&method, &route, status, took);
     let who = response.extensions().get::<Who>().map(|w| w.0).unwrap_or("");
+    telemetry::request_finished(&span, status, who);
     tracing::info!(method = %method, path = %path, route = %route, status, ms = took.as_millis() as u64,
-        who, email = %email, request_id = %id, agent = %agent, "request");
+        who, email = %email, request_id = %id, trace_id = %trace_id, agent = %agent, "request");
     response
 }
 
 pub async fn serve(bind_address: &String, api: Api) -> Result<(), anyhow::Error> {
-    init_logging();
+    let telemetry = init_logging();
     metrics::spawn_listener().await;
     tokio::spawn(metrics::sample_pool(api.content_store.pool().clone()));
     tokio::spawn(metrics::product_loop(api.content_store.pool().clone()));
@@ -202,13 +227,22 @@ pub async fn serve(bind_address: &String, api: Api) -> Result<(), anyhow::Error>
         // For the pod's probes; no Ingress routes it (only /v1 is public).
         .route("/healthz", get(|| async { "ok" }))
         .merge(guarded)
+        // No route takes more than a small JSON body (`limits.rs`).
+        .layer(DefaultBodyLimit::max(limits::MAX_BODY_BYTES))
         .layer(ServiceBuilder::new().layer(CompressionLayer::new()))
+        // Per-caller rate limits, then (outside them) the cap on requests answered at once.
+        .layer(middleware::from_fn(limits::check))
+        .layer(middleware::from_fn(limits::admit))
         .layer(CorsLayer::permissive().expose_headers([REQUEST_ID]))
         .layer(middleware::from_fn(observe))
         .with_state(shared_state);
 
     let listener = tokio::net::TcpListener::bind(&bind_address).await.unwrap();
-    axum::serve(listener, app).await?;
+    // On SIGTERM, finish what is being answered, then send the last spans.
+    axum::serve(listener, app).with_graceful_shutdown(stop_signal()).await?;
+    if let Some(telemetry) = telemetry {
+        telemetry.shutdown().await;
+    }
     Ok(())
 }
 
@@ -476,7 +510,7 @@ async fn guard(State(state): State<Arc<Api>>, request: Request, next: Next) -> R
     if request.method() == Method::OPTIONS {
         return next.run(request).await;
     }
-    let caller = state.access.caller(request.headers(), &state.content_store);
+    let caller = telemetry::step("access").in_scope(|| state.access.caller(request.headers(), &state.content_store));
     let who = match &caller {
         Ok(Caller::Open) => "open",
         Ok(Caller::Owner(_)) => "owner",
@@ -571,6 +605,21 @@ async fn list_invitations(State(state): State<Arc<Api>>, headers: HeaderMap) -> 
     }).into_response())
 }
 
+/// The most people who can be invited at once.
+const MAX_INVITATIONS: i64 = 500;
+/// A note is cut to this many characters.
+const MAX_NOTE: usize = 200;
+/// The longest text search taken.
+const MAX_SEARCH_CHARS: usize = 100;
+
+/// A search too long to be a person's is refused before it reaches the database.
+fn check_search(q: &str) -> Result<(), Response> {
+    if q.chars().count() > MAX_SEARCH_CHARS {
+        return Err((StatusCode::BAD_REQUEST, format!("Search for {MAX_SEARCH_CHARS} characters or fewer.")).into_response());
+    }
+    Ok(())
+}
+
 /// Invites an address: it is let in from its next request. Inviting it again changes nothing.
 async fn create_invitation(State(state): State<Arc<Api>>, headers: HeaderMap, Json(input): Json<InvitationInput>) -> Result<Response, AppError> {
     let by = match owner(&state, &headers) {
@@ -583,7 +632,11 @@ async fn create_invitation(State(state): State<Arc<Api>>, headers: HeaderMap, Js
     if state.access.is_owner(&email) {
         return Ok((StatusCode::BAD_REQUEST, "That address is an owner and already has access.").into_response());
     }
-    let note = input.note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
+    let note = input.note.map(|n| n.trim().chars().take(MAX_NOTE).collect::<String>()).filter(|n| !n.is_empty());
+    // Inviting someone again only updates them, so the cap is on new addresses.
+    if state.content_store.get_invitation(&email)?.is_none() && state.content_store.count_invitations()? >= MAX_INVITATIONS {
+        return Ok((StatusCode::CONFLICT, "The invitation list is full. Remove someone first.").into_response());
+    }
     state.content_store.add_invitation(&email, note.as_deref(), Some(&by))?;
     state.access.forget(&email);
     let invitation = state.content_store.get_invitation(&email)?;
@@ -595,7 +648,9 @@ async fn delete_invitation(State(state): State<Arc<Api>>, headers: HeaderMap, Pa
     if let Err(refusal) = owner(&state, &headers) {
         return Ok(refusal);
     }
-    let email = email.trim().to_lowercase();
+    let Some(email) = access::normalize(&email) else {
+        return Ok(StatusCode::NOT_FOUND.into_response());
+    };
     let removed = state.content_store.remove_invitation(&email)?;
     state.access.forget(&email);
     Ok(if removed { StatusCode::NO_CONTENT } else { StatusCode::NOT_FOUND }.into_response())
@@ -643,14 +698,18 @@ async fn get_tool_data(State(state): State<Arc<Api>>, Path((year, vehicle, tool_
         .map_err(|e| anyhow::anyhow!("invalid tool id: {e}"))?;
     let tool = state.content_store.get_tool_data(tool_id)?;
     let mut result: ToolDataResponse = tool.clone().into();
-    result.distributors = state.content_store.get_tool_distributors(tool.id.unwrap())?.into();
-    result.referencing_documents = state.content_store.get_referencing_documents(year, vehicle, tool.id.unwrap())?.iter().map(|d| d.clone().into()).collect();
+    let id = tool.id.ok_or_else(|| anyhow::anyhow!("tool {tool_id} has no id"))?;
+    result.distributors = state.content_store.get_tool_distributors(id)?.into();
+    result.referencing_documents = state.content_store.get_referencing_documents(year, vehicle, id)?.iter().map(|d| d.clone().into()).collect();
     Ok(Json(result))
 }
 
 async fn get_tool_image(State(state): State<Arc<Api>>, Path(image_id): Path<String>) -> Response {
-    let decoded = STANDARD.decode(image_id.as_bytes()).expect("Failed to decode image id");
-    let content = match state.content_store.get_tool_image(&String::from_utf8(decoded).expect("Failed to convert image id to string")) {
+    // The id arrives base64-encoded. Anything else is a bad request, not a panic.
+    let Some(image_id) = STANDARD.decode(image_id.as_bytes()).ok().and_then(|d| String::from_utf8(d).ok()) else {
+        return (StatusCode::BAD_REQUEST, "invalid tool image id").into_response();
+    };
+    let content = match state.content_store.get_tool_image(&image_id) {
         Ok(x) => x,
         Err(e) => return (StatusCode::NOT_FOUND, format!("Tool image not found: {}", e).to_string()).into_response()
     };
@@ -684,7 +743,6 @@ async fn get_workshop_image(State(state): State<Arc<Api>>, Path((image_id, size)
 
 async fn get_document(State(state): State<Arc<Api>>, Path(hkap_id): Path<String>) -> Result<String, AppError> {
     let result = state.content_store.get_document(&hkap_id)?;
-    println!("Getting document: {} - {} {} {:?}", hkap_id, result.document_type, result.title, result.vehicle_component_with_document_index);
     let s = jsonxf::pretty_print(String::from_utf8(result.content.clone())?.as_str()).unwrap();
     Ok(s.into())
 }
@@ -721,26 +779,32 @@ async fn search_documents_in_subtree(
     State(state): State<Arc<Api>>,
     Path(node_id): Path<i32>,
     Query(params): Query<SubtreeSearchQuery>,
-) -> Result<Json<Vec<DocumentsResponse>>, AppError> {
+) -> Result<Response, AppError> {
+    if let Err(refusal) = check_search(&params.q) {
+        return Ok(refusal);
+    }
     let result = state
         .content_store
         .search_documents_in_subtree(node_id, &params.q)?
         .iter()
         .map(|d| d.into())
         .collect::<Vec<DocumentsResponse>>();
-    Ok(Json(result))
+    Ok(Json(result).into_response())
 }
 
 async fn search_documents_by_vehicle(
     State(state): State<Arc<Api>>,
     Path((year, vehicle)): Path<(i32, String)>,
     Query(params): Query<SubtreeSearchQuery>,
-) -> Result<Json<Vec<DocumentsResponse>>, AppError> {
+) -> Result<Response, AppError> {
+    if let Err(refusal) = check_search(&params.q) {
+        return Ok(refusal);
+    }
     let result = state
         .content_store
         .search_documents_by_vehicle(&vehicle, year, &params.q)?
         .iter()
         .map(|d| d.into())
         .collect::<Vec<DocumentsResponse>>();
-    Ok(Json(result))
+    Ok(Json(result).into_response())
 }

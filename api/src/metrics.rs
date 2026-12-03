@@ -30,6 +30,7 @@ const VEHICLES: &str = "workbook_vehicles";
 const DOCUMENTS: &str = "workbook_documents";
 const INVITATIONS: &str = "workbook_invitations";
 const BUILD_INFO: &str = "workbook_build_info";
+const LIMITED: &str = "workbook_limited_total";
 const CLIENT_EVENTS: &str = "workbook_client_events_total";
 const CLIENT_VITAL_SECONDS: &str = "workbook_client_vital_seconds";
 const CLIENT_CLS: &str = "workbook_client_cls";
@@ -72,6 +73,10 @@ fn describe() {
     describe_counter!(
         ACCESS,
         "Requests by who was asking: owner | invited | open (let in), stranger | locked | unknown (turned away), error"
+    );
+    describe_counter!(
+        LIMITED,
+        "Requests turned away by a limit: all | search | write | client_events (a caller's rate, 429), busy (too many at once, 503)"
     );
     describe_gauge!(DB_UP, "1 when the sampler got a database connection at its last try, else 0");
     describe_gauge!(DB_POOL_SIZE, "Database connections open");
@@ -187,6 +192,11 @@ pub fn http_request(method: &axum::http::Method, route: &str, status: u16, took:
 /// Who was asking, as the access check saw them. `outcome` is one of a fixed list (see `api::guard`).
 pub fn access(outcome: &'static str) {
     counter!(ACCESS, "outcome" => outcome).increment(1);
+}
+
+/// A request turned away by a limit (`limits.rs`). `limit` is one of a fixed list.
+pub fn limited(limit: &'static str) {
+    counter!(LIMITED, "limit" => limit).increment(1);
 }
 
 // ── Clients ──────────────────────────────────────────────────────────────────

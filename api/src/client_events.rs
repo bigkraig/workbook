@@ -4,25 +4,18 @@
 //! like everything else, with a per-caller rate limit. The event's own log line carries no address; the
 //! request line beside it (same request id) says who sent it.
 
-use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use axum::body::Bytes;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_derive::Deserialize;
 
-use crate::access::EMAIL_HEADER;
+use crate::limits::{self, CLIENT_EVENTS};
 use crate::metrics;
 
 /// The largest body taken.
 pub const MAX_BODY_BYTES: usize = 16 * 1024;
-/// Events one caller may send per [`WINDOW`].
-pub const LIMIT: u32 = 30;
-pub const WINDOW: Duration = Duration::from_secs(60);
-/// Callers remembered at once.
-const MAX_CALLERS: usize = 10_000;
 
 const MAX_MESSAGE: usize = 2_000;
 const MAX_STACK: usize = 8_000;
@@ -89,8 +82,9 @@ pub struct ClientEvent {
 
 /// Takes one event. The body is read as JSON whatever its content type (so `navigator.sendBeacon` works).
 pub async fn report(headers: HeaderMap, body: Bytes) -> Response {
-    if !allow(&caller_key(&headers), Instant::now()) {
-        return (StatusCode::TOO_MANY_REQUESTS, "Too many reports; try again in a minute.").into_response();
+    // Events one caller may send a minute (`limits::CLIENT_EVENTS`), on top of the limit on all their requests.
+    if let Err(wait) = limits::allow(CLIENT_EVENTS, &limits::caller_key(&headers), Instant::now()) {
+        return limits::too_many(CLIENT_EVENTS, wait);
     }
     let event: ClientEvent = match serde_json::from_slice(&body) {
         Ok(event) => event,
@@ -131,34 +125,6 @@ fn clip(text: String, max: usize) -> String {
     }
 }
 
-/// What to count a caller's reports against: the signed-in address the gate forwarded, else the address the proxy
-/// saw (the last entry of `X-Forwarded-For`), else one shared bucket.
-fn caller_key(headers: &HeaderMap) -> String {
-    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).map(str::to_string);
-    header(EMAIL_HEADER)
-        .map(|e| e.trim().to_lowercase())
-        .filter(|e| !e.is_empty())
-        .or_else(|| header("x-forwarded-for").and_then(|v| v.rsplit(',').next().map(|ip| ip.trim().to_string())))
-        .unwrap_or_default()
-}
-
-fn allow(key: &str, now: Instant) -> bool {
-    static SEEN: OnceLock<Mutex<HashMap<String, (Instant, u32)>>> = OnceLock::new();
-    let mut seen = SEEN.get_or_init(Default::default).lock().unwrap();
-    if seen.len() >= MAX_CALLERS {
-        seen.retain(|_, (started, _)| now.duration_since(*started) < WINDOW);
-        if seen.len() >= MAX_CALLERS {
-            return false;
-        }
-    }
-    let entry = seen.entry(key.to_string()).or_insert((now, 0));
-    if now.duration_since(entry.0) >= WINDOW {
-        *entry = (now, 0);
-    }
-    entry.1 += 1;
-    entry.1 <= LIMIT
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -167,26 +133,5 @@ mod tests {
     fn clips_by_character() {
         assert_eq!(clip("héllo".into(), 2), "hé");
         assert_eq!(clip("hi".into(), 5), "hi");
-    }
-
-    #[test]
-    fn limits_each_caller_on_their_own() {
-        let now = Instant::now();
-        for _ in 0..LIMIT {
-            assert!(allow("limit-a@example.com", now));
-        }
-        assert!(!allow("limit-a@example.com", now));
-        assert!(allow("limit-b@example.com", now));
-        assert!(allow("limit-a@example.com", now + WINDOW));
-    }
-
-    #[test]
-    fn counts_against_the_signed_in_address_first() {
-        let mut headers = HeaderMap::new();
-        headers.insert("x-forwarded-for", "203.0.113.9, 10.0.0.1".parse().unwrap());
-        assert_eq!(caller_key(&headers), "10.0.0.1");
-        headers.insert(EMAIL_HEADER, " Pat@Example.com".parse().unwrap());
-        assert_eq!(caller_key(&headers), "pat@example.com");
-        assert_eq!(caller_key(&HeaderMap::new()), "");
     }
 }

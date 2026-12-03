@@ -171,6 +171,28 @@ advance(4)
 series("Invitations", [target(f"sum by (state) (workbook_invitations{{{NS}}})", "{{state}}")], 0, 12, h=4, stack=True)
 advance(4)
 
+# ── Limits ───────────────────────────────────────────────────────────────────
+row("Limits and abuse")
+LIMITED = f"workbook_limited_total{{{NS}}}"
+stat("Turned away by a limit (24 h)", f"sum(increase({LIMITED}[24h])) or vector(0)", 0, w=4, decimals=0,
+     steps=[{"color": "green", "value": None}, {"color": "orange", "value": 1}, {"color": "red", "value": 500}],
+     description="429 (one caller over a rate limit) and 503 (too many requests at once). api/src/limits.rs.")
+stat("Not invited (24 h)", f'sum(increase(workbook_access_total{{{NS},outcome="stranger"}}[24h])) or vector(0)', 4, w=4, decimals=0,
+     steps=[{"color": "green", "value": None}, {"color": "orange", "value": 50}, {"color": "red", "value": 1000}],
+     description="Requests from people who signed in but aren't invited. Anyone with an Apple ID can get this far.")
+stat("Busiest second (24 h)", f"max_over_time(sum(workbook_http_in_flight{{{NS}}})[24h:1m])", 8, w=4, decimals=0,
+     steps=[{"color": "green", "value": None}, {"color": "orange", "value": 32}, {"color": "red", "value": 60}],
+     description="Most requests being answered at once, sampled each minute. The API turns requests away at 64.")
+series("Turned away, by limit", [target(f"sum by (limit) (rate({LIMITED}{RATE}))", "{{limit}}")], 12, 12, h=8, unit="reqps", stack=True,
+       description="all = a caller's overall rate. search = text search. write = invitations. client_events = error reports. busy = too many at once (503).")
+advance(4)
+logs("Who was turned away", '{namespace="workbook", app="workbook-api"} | json | fields_message="request" | fields_status=~"429|503"'
+     ' | line_format "{{.fields_status}} {{.fields_method}} {{.fields_route}}  {{.fields_who}} {{.fields_email}}  {{.fields_agent}}"',
+     0, 12, 8, description="The request lines of 429 and 503 answers: who, on what route, with what client.")
+series("Refused by status", [target(f'sum by (status) (rate(workbook_http_requests_total{{{NS},status=~"400|401|403|413|429|503"}}{RATE}))', "{{status}}")],
+       12, 12, h=4, unit="reqps", stack=True)
+advance(8)
+
 # ── Traffic ──────────────────────────────────────────────────────────────────
 row("Traffic")
 series("Request rate by status", [target(f"sum by (status) (rate({REQ}{RATE}))", "{{status}}")], 0, 12, unit="reqps", stack=True)
@@ -283,18 +305,209 @@ dashboard = {
     "panels": panels,
 }
 
+
+
+# ── More dashboards: logs and traces ─────────────────────────────────────────
+TEMPO = {"type": "tempo", "uid": "tempo"}
+API = '{namespace="workbook", app="workbook-api"}'
+REQUESTS = API + ' | json | fields_message="request"'
+
+
+def begin():
+    """Start a new dashboard's panel list."""
+    global panels, _y, _id
+    panels, _y, _id = [], 0, 0
+    return panels
+
+
+def loki_series(title, expr, legend, x, w, h=8, unit="short", stack=True, description=None):
+    p = {"id": _next_id(), "type": "timeseries", "title": title, "datasource": LOKI,
+         "gridPos": {"x": x, "y": _y, "w": w, "h": h},
+         "targets": [{"datasource": LOKI, "expr": expr, "legendFormat": legend, "refId": "A", "queryType": "range"}],
+         "fieldConfig": {"defaults": {"unit": unit, "min": 0, "color": {"mode": "palette-classic"},
+                                      "custom": {"drawStyle": "bars", "fillOpacity": 60, "lineWidth": 0, "showPoints": "never",
+                                                 "stacking": {"mode": "normal" if stack else "none", "group": "A"}}},
+                         "overrides": []},
+         "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": True, "calcs": []},
+                     "tooltip": {"mode": "multi", "sort": "desc"}}}
+    if description:
+        p["description"] = description
+    panels.append(p)
+
+
+def loki_stat(title, expr, x, w=4, h=4, steps=None, description=None):
+    p = {"id": _next_id(), "type": "stat", "title": title, "datasource": LOKI,
+         "gridPos": {"x": x, "y": _y, "w": w, "h": h},
+         "targets": [{"datasource": LOKI, "expr": expr, "refId": "A", "queryType": "instant"}],
+         "fieldConfig": {"defaults": {"unit": "short", "decimals": 0, "noValue": "0", "color": {"mode": "thresholds"},
+                                      "thresholds": {"mode": "absolute", "steps": steps or [{"color": "green", "value": None}, {"color": "red", "value": 1}]}},
+                         "overrides": []},
+         "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False},
+                     "colorMode": "value", "graphMode": "none", "textMode": "auto"}}
+    if description:
+        p["description"] = description
+    panels.append(p)
+
+
+def loki_table(title, expr, x, w, h, description=None):
+    """An instant LogQL metric query (topk …) as a table, biggest first."""
+    p = {"id": _next_id(), "type": "table", "title": title, "datasource": LOKI,
+         "gridPos": {"x": x, "y": _y, "w": w, "h": h},
+         "targets": [{"datasource": LOKI, "expr": expr, "refId": "A", "queryType": "instant"}],
+         "fieldConfig": {"defaults": {"custom": {"align": "auto", "filterable": True}}, "overrides": []},
+         "transformations": [
+             {"id": "organize", "options": {"excludeByName": {"Time": True}, "renameByName": {"Value #A": "Count"}}},
+             {"id": "sortBy", "options": {"sort": [{"field": "Count", "desc": True}]}}],
+         "options": {"showHeader": True, "cellHeight": "sm", "footer": {"show": False}}}
+    if description:
+        p["description"] = description
+    panels.append(p)
+
+
+def traces(title, query, x, w, h=9, description=None):
+    p = {"id": _next_id(), "type": "table", "title": title, "datasource": TEMPO,
+         "gridPos": {"x": x, "y": _y, "w": w, "h": h},
+         "targets": [{"refId": "A", "datasource": TEMPO, "queryType": "traceql", "query": query, "limit": 30, "tableType": "traces"}],
+         "fieldConfig": {"defaults": {"custom": {"filterable": True}}, "overrides": []},
+         "options": {"showHeader": True, "cellHeight": "sm"}}
+    if description:
+        p["description"] = description
+    panels.append(p)
+
+
+def board(uid, title, description, panels, variables=()):
+    return {
+        "uid": uid, "title": title, "description": description, "tags": ["workbook"], "schemaVersion": 41, "version": 1,
+        "editable": True, "graphTooltip": 1, "timezone": "browser", "refresh": "1m",
+        "time": {"from": "now-6h", "to": "now"}, "timepicker": {},
+        "annotations": {"list": [{"builtIn": 1, "datasource": {"type": "grafana", "uid": "-- Grafana --"}, "enable": True,
+                                  "hide": True, "iconColor": "rgba(0, 211, 255, 1)", "name": "Annotations & Alerts", "type": "dashboard"}]},
+        "links": [{"type": "dashboards", "tags": ["workbook"], "title": "Workbook", "asDropdown": True, "icon": "external link"}],
+        "templating": {"list": list(variables)},
+        "panels": panels,
+    }
+
+
+def textbox(name, label, default=""):
+    return {"name": name, "label": label, "type": "textbox", "query": default,
+            "current": {"text": default, "value": default}, "options": [{"selected": True, "text": default, "value": default}], "hide": 0}
+
+
+RANGE = "[$__range]"
+STEP = "[$__interval]"
+
+# ── Workbook logs ────────────────────────────────────────────────────────────
+logs_panels = begin()
+row("Now (over the selected time range)")
+loki_stat("Errors", f'sum(count_over_time({{namespace="workbook", level="error"}} {RANGE}))', 0)
+loki_stat("Warnings", f'sum(count_over_time({{namespace="workbook", level="warn"}} != "client event" {RANGE}))', 4,
+          steps=[{"color": "green", "value": None}, {"color": "orange", "value": 1}])
+loki_stat("Panics", f'sum(count_over_time({{namespace="workbook"}} |= "panicked at" {RANGE}))', 8)
+loki_stat("5xx responses", f"sum(count_over_time({REQUESTS} | fields_status >= 500 {RANGE}))", 12)
+loki_stat("Slow requests (> 1 s)", f"sum(count_over_time({REQUESTS} | fields_ms > 1000 {RANGE}))", 16,
+          steps=[{"color": "green", "value": None}, {"color": "orange", "value": 1}])
+loki_stat("Slow statements", f'sum(count_over_time({API} |= "slow statement" {RANGE}))', 20,
+          steps=[{"color": "green", "value": None}, {"color": "orange", "value": 1}],
+          description="Statements the database took more than 100 ms to answer.")
+advance(4)
+
+row("Volume")
+loki_series("Lines by level", f'sum by (level) (count_over_time({{namespace="workbook", app=~"$app"}} {STEP}))', "{{level}}", 0, 12,
+            description="Lines without a level are the web's and the database's plain-text logs.")
+loki_series("Lines by app", f'sum by (app) (count_over_time({{namespace="workbook", app=~"$app"}} {STEP}))', "{{app}}", 12, 12)
+advance(8)
+
+row("What is going wrong")
+loki_table("Most frequent error and warning messages",
+           f'topk(20, sum by (app, level, fields_message) (count_over_time({{namespace="workbook", level=~"warn|error"}} | json | __error__="" {RANGE})))',
+           0, 12, 9)
+logs("Errors and warnings", '{namespace="workbook", app=~"$app", level=~"warn|error"} != "client event" |~ "(?i)$search"', 12, 12, 9,
+     description="Without what the web and iPhone report (those are below).")
+advance(9)
+
+row("Requests (from request lines)")
+loki_series("Responses by status class",
+            f'sum by (class) (count_over_time({REQUESTS} | label_format class=`{{{{ substr 0 1 .fields_status }}}}xx` {STEP}))', "{{class}}", 0, 8)
+loki_table("Slowest routes (p95 ms)",
+           f'topk(15, quantile_over_time(0.95, {REQUESTS} | unwrap fields_ms | __error__="" {RANGE}) by (fields_route))', 8, 8, 8)
+loki_table("Busiest people (requests)",
+           f'topk(15, sum by (fields_email, fields_who) (count_over_time({REQUESTS} | fields_email != "" {RANGE})))', 16, 8, 8,
+           description="By the signed-in address on each request line.")
+advance(8)
+loki_series("Refused requests by status (400, 401, 403, 413, 429, 503)",
+            f'sum by (fields_status) (count_over_time({REQUESTS} | fields_status=~"400|401|403|413|429|503" {STEP}))', "{{fields_status}}", 0, 12)
+loki_table("Refused requests by person and status",
+           f'topk(20, sum by (fields_email, fields_who, fields_status) (count_over_time({REQUESTS} | fields_status=~"401|403|413|429|503" {RANGE})))', 12, 12, 8,
+           description="Someone hammering a limit, or a stranger knocking again and again, shows at the top.")
+advance(8)
+logs("Failed requests (5xx)", REQUESTS + ' | fields_status >= 500'
+     ' | line_format "{{.fields_status}} {{.fields_method}} {{.fields_path}}  {{.fields_ms}} ms  {{.fields_who}} {{.fields_email}}  {{.fields_request_id}}"', 0, 12, 9)
+logs("Slow requests (> 1 s)", REQUESTS + ' | fields_ms > 1000'
+     ' | line_format "{{.fields_ms}} ms  {{.fields_status}} {{.fields_method}} {{.fields_path}}  {{.fields_who}} {{.fields_email}}  {{.fields_request_id}}"', 12, 12, 9)
+advance(9)
+
+row("Web and iPhone")
+loki_series("Reports by client and kind",
+            f'sum by (fields_client, fields_kind) (count_over_time({API} | json | fields_message="client event" | fields_kind != "vital" {STEP}))',
+            "{{fields_client}} {{fields_kind}}", 0, 8)
+logs("Errors, crashes, hangs and failed calls", API + ' | json | fields_message="client event" | fields_kind != "vital"'
+     ' | line_format "{{.fields_client}} {{.fields_kind}} {{.fields_app_version}} {{.fields_route}}  {{.fields_text}}"', 8, 16, 8,
+     description="The request line with the same request id says who sent it.")
+advance(8)
+
+row("Everything")
+logs("All lines", '{namespace="workbook", app=~"$app"} |~ "(?i)$search"', 0, 24, 12,
+     description="Search filters this and the errors panel. A line's trace_id opens its trace.")
+advance(12)
+
+logs_board = board("workbook-logs", "Workbook logs",
+                   "Errors, slow and refused requests, who is busiest, what the web and iPhone report, and every line, from Loki.",
+                   logs_panels, [
+    {"name": "app", "label": "App", "type": "query", "datasource": LOKI, "query": {"type": 1, "label": "app", "stream": '{namespace="workbook"}'},
+     "definition": "", "includeAll": True, "multi": True, "allValue": ".+", "current": {"text": "All", "value": "$__all"}, "refresh": 2, "hide": 0},
+    textbox("search", "Search"),
+])
+
+# ── Workbook traces ──────────────────────────────────────────────────────────
+traces_panels = begin()
+SVC = 'resource.service.name="workbook-api"'
+row("Traces")
+traces("Failed requests", f"{{ {SVC} && status = error }}", 0, 12, description="Answers of 500 and up. Open one to see where the time went.")
+traces("Slow requests", f"{{ {SVC} && kind = server && duration > $slow }}", 12, 12, description="Longer than Slow, set at the top.")
+advance(9)
+traces("Text searches", f'{{ {SVC} && name =~ ".*/search" }}', 0, 12, description="The most expensive thing the API does.")
+traces("From people who aren't invited", f'{{ {SVC} && span.workbook.who =~ "stranger|unknown|locked" }}', 12, 12)
+advance(9)
+traces("Recent", f"{{ {SVC} }}", 0, 24, h=10)
+advance(10)
+row("Logs of one trace")
+logs("Lines carrying the Trace id at the top", '{namespace="workbook"} |= "$trace_id" | __error__=""', 0, 24, 10,
+     description="Paste a trace id into Trace id; empty shows everything. Slow statements show their SQL here.")
+advance(10)
+traces_board = board("workbook-traces", "Workbook traces",
+                     "Failed and slow requests from Tempo, with the log lines of one trace. The API sends a span per request.",
+                     traces_panels, [
+    {"name": "slow", "label": "Slow", "type": "custom", "query": "250ms,500ms,1s,2s,5s",
+     "current": {"text": "500ms", "value": "500ms"},
+     "options": [{"text": v, "value": v, "selected": v == "500ms"} for v in ["250ms", "500ms", "1s", "2s", "5s"]], "hide": 0},
+    textbox("trace_id", "Trace id"),
+])
+
+dashboard["links"] = [{"type": "dashboards", "tags": ["workbook"], "title": "Workbook", "asDropdown": True, "icon": "external link"}]
+
+
+def configmap(name, key, body):
+    out = ["apiVersion: v1", "kind: ConfigMap", "metadata:", f"  name: {name}", "  namespace: workbook", "  labels:",
+           '    grafana_dashboard: "1"', "  annotations:", "    grafana_folder: Workbook", "data:", f"  {key}.json: |-"]
+    out += ["    " + line for line in json.dumps(body, indent=1).splitlines()]
+    return "\n".join(out)
+
+
 if __name__ == "__main__":
-    body = json.dumps(dashboard, indent=1)
     print("# GENERATED by workbook deploy/monitoring/dashboard.py: edit there and regenerate, not here.")
     print("# Grafana's sidecar loads ConfigMaps labelled grafana_dashboard: \"1\" from every namespace.")
-    print("apiVersion: v1")
-    print("kind: ConfigMap")
-    print("metadata:")
-    print("  name: workbook-dashboard")
-    print("  namespace: workbook")
-    print("  labels:")
-    print('    grafana_dashboard: "1"')
-    print("data:")
-    print("  workbook.json: |-")
-    for line in body.splitlines():
-        print("    " + line)
+    print("\n---\n".join([
+        configmap("workbook-dashboard", "workbook", dashboard),
+        configmap("workbook-dashboard-logs", "workbook-logs", logs_board),
+        configmap("workbook-dashboard-traces", "workbook-traces", traces_board),
+    ]))

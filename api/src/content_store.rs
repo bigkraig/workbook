@@ -12,6 +12,12 @@ use thiserror::Error;
 /// Concurrency used for batched DB writes (hides per-statement round-trip latency).
 const DB_CONCURRENCY: usize = 16;
 
+/// How long a request waits for a database connection before failing (the API server's pool only).
+pub const ACQUIRE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+/// When Postgres ends a statement the API server sent, in milliseconds. The slowest honest one is a text search over
+/// a whole vehicle's manuals.
+pub const STATEMENT_TIMEOUT_MS: u32 = 20_000;
+
 use pcss;
 use pcss::api_types::UiTexts;
 use crate::models::{Document, Part, TreeNode, TreeNodeLinks, TreeNodePath, Vehicle, Translations, Tool, ToolDistributor};
@@ -177,6 +183,17 @@ impl ContentStore {
     }
 
     pub fn new(settings: &Settings) -> Self {
+        Self::build(settings, false)
+    }
+
+    /// The store for the API server: as [`ContentStore::new`], with bounds a loader must not have. A request waits at
+    /// most [`ACQUIRE_TIMEOUT`] for a connection, Postgres ends a statement after [`STATEMENT_TIMEOUT_MS`], and a
+    /// statement slower than `telemetry::SLOW_STATEMENT` is logged (and shows in its request's trace).
+    pub fn serving(settings: &Settings) -> Self {
+        Self::build(settings, true)
+    }
+
+    fn build(settings: &Settings, serving: bool) -> Self {
         sqlx::any::install_default_drivers();
         // Capture the runtime handle (we're on a Tokio thread here) so `block` can drive DB
         // writes from the rayon import workers later.
@@ -188,9 +205,14 @@ impl ContentStore {
         // is the dominant cost of the bulk loaders (thousands of tiny autocommit
         // INSERTs, each otherwise fsync'd). Postgres → async commit; SQLite → WAL.
         let opts = AnyPoolOptions::new().max_connections((DB_CONCURRENCY + 2) as u32);
+        let opts = if serving { opts.acquire_timeout(ACQUIRE_TIMEOUT) } else { opts };
         let opts = if is_postgres {
-            opts.after_connect(|conn, _meta| Box::pin(async move {
-                sqlx::query("SET synchronous_commit = off").execute(conn).await?;
+            opts.after_connect(move |conn, _meta| Box::pin(async move {
+                sqlx::query("SET synchronous_commit = off").execute(&mut *conn).await?;
+                if serving {
+                    sqlx::query(AssertSqlSafe(format!("SET statement_timeout = {STATEMENT_TIMEOUT_MS}")))
+                        .execute(conn).await?;
+                }
                 Ok(())
             }))
         } else {
@@ -205,7 +227,12 @@ impl ContentStore {
         // temporarily unreachable (it just fails per-request) instead of hard-panicking at
         // startup and crash-looping. Loaders still fail fast on their first query if the DB
         // is unavailable.
-        let pool = opts.connect_lazy(url).expect("Failed to configure database pool");
+        let mut connect: sqlx::any::AnyConnectOptions = url.parse().expect("Failed to configure database pool");
+        if serving {
+            use sqlx::ConnectOptions;
+            connect = connect.log_slow_statements(log::LevelFilter::Warn, crate::telemetry::SLOW_STATEMENT);
+        }
+        let pool = opts.connect_lazy_with(connect);
         ContentStore {
             pool,
             vehicle_image_path: settings.importer.vehicle_image_path.clone(),
@@ -1177,6 +1204,11 @@ impl ContentStore {
             .bind(email)
             .fetch_optional(&self.pool)
         )?)
+    }
+
+    pub fn count_invitations(&self) -> Result<i64> {
+        let (n,): (i64,) = block(sqlx::query_as::<_, (i64,)>("SELECT COUNT(*) FROM invitations").fetch_one(&self.pool))?;
+        Ok(n)
     }
 
     /// Inviting an address again keeps the first invitation (and takes a new note, if one is given).
