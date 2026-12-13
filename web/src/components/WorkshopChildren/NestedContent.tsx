@@ -48,12 +48,13 @@ export function NestedContent({
     <div className="flex flex-col">
       <div _content-nested="" className="wrapper-nested-document">
         { /* Can we add a hover or whatever for "Display document here" */}
-        <button _content-nested="" className="expand-button-left btn btn-primary hover:bg-porschered transition-colors duration-300 ease-in-out" type="button" onClick={toggleInline}>
+        <button _content-nested="" className="expand-button-left btn btn-primary hover:bg-porschered transition-colors duration-300 ease-in-out" type="button" aria-label="Show document here" aria-expanded={open && inline} onClick={toggleInline}>
           <ExpandMore className={"align-middle"} fontSize={"large"}/>
         </button>
         <div _content-nested="" className={"document-title-wrapper"}>
           {/*<a _content-nested="" id={nestedId}></a>*/}
           <button _content-nested="" className="expand-button-left btn btn-primary hover:bg-porschered transition-colors duration-300 ease-in-out" type="button"
+                  aria-label="Open document in this window"
                   onClick={toggleNewWindow}>
             <OpenInBrowser _content-nested="" className={"align-middle"} fontSize={"large"}/>
           </button>

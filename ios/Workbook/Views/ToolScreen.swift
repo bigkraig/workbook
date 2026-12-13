@@ -30,7 +30,7 @@ struct ToolScreen: View {
         .background(Theme.paper)
         .navigationTitle(number)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarBackgroundVisibility(.visible, for: .navigationBar)
         .task(id: "\(number)#\(settings.sessionGeneration)") { await load() }
     }
 

@@ -44,7 +44,7 @@ struct BrowseView: View {
         .navigationTitle(node?.title ?? vehicle.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Theme.ink, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarBackgroundVisibility(.visible, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar {
             if node == nil {

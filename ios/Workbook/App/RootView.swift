@@ -62,7 +62,9 @@ struct RootView: View {
         case .compact:
             compact(vehicle)
         case .open(let divider):
-            panes(vehicle, leading: divider ?? min(max(size.width * 0.42, 340), 460), gap: 0)
+            // 340 to 460 points for the browser, but never so much that a narrow window (split view, Stage Manager)
+            // leaves the document less than the browser's own minimum.
+            panes(vehicle, leading: divider ?? min(max(size.width * 0.42, 340), 460, max(size.width - 340, size.width * 0.42)), gap: 0)
         case .book(let fold):
             panes(vehicle, leading: fold.minX, gap: fold.width)
         case .tabletop(let fold):
@@ -99,15 +101,16 @@ struct RootView: View {
     // MARK: - Two panes
 
     private func panes(_ vehicle: Vehicle, leading: CGFloat, gap: CGFloat) -> some View {
-        HStack(spacing: 0) {
-            if !navigator.focused || navigator.detail.isEmpty {
+        // The detail pane is one view in both arrangements, so giving the document both halves (and taking
+        // them back) keeps its scroll position, loaded figures and expanded values.
+        let split = navigator.focused && !navigator.detail.isEmpty
+        return HStack(spacing: 0) {
+            if !split {
                 browser(vehicle).frame(width: leading)
                 Theme.ink.frame(width: max(gap, 1))
-                detailPane(vehicle)
-            } else {
-                detailPane(vehicle)
-                    .environment(\.pageSplit, PageSplit(leading: leading, gap: gap))
             }
+            detailPane(vehicle)
+                .environment(\.pageSplit, split ? PageSplit(leading: leading, gap: gap) : nil)
         }
     }
 

@@ -226,15 +226,30 @@ private struct CrossReferences: ViewModifier {
                     notice = error.localizedDescription
                 }
             }
-            .confirmationDialog("Which document?", isPresented: .constant(!choices.isEmpty), titleVisibility: .visible) {
+            .confirmationDialog("Which document?", isPresented: $choices.isPresenting, titleVisibility: .visible) {
                 ForEach(choices) { choice in
                     Button("\(choice.code) \(choice.title)") { choices = []; navigator.push(.document(choice)) }
                 }
                 Button("Cancel", role: .cancel) { choices = [] }
             }
-            .alert(notice ?? "", isPresented: .constant(notice != nil)) {
+            .alert(notice ?? "", isPresented: $notice.isPresenting) {
                 Button("OK") { notice = nil }
             }
+    }
+}
+
+// A dialog the system dismisses (a tap outside it) has to be able to say so, or it never shows again.
+private extension Array {
+    var isPresenting: Bool {
+        get { !isEmpty }
+        set { if !newValue { removeAll() } }
+    }
+}
+
+private extension Optional {
+    var isPresenting: Bool {
+        get { self != nil }
+        set { if !newValue { self = nil } }
     }
 }
 

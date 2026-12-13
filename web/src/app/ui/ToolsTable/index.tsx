@@ -57,6 +57,7 @@ function InnerToolsTable({year, vehicle, items, translations}: { year: number, v
         <div _content-tools-table="">
           {row.getCanExpand() ? (
             <button _content-tools-table=""
+                    aria-label="Show details" aria-expanded={row.getIsExpanded()}
                     className={clsx("rounded-full border flex items-center justify-center w-8 h-8",
                       row.getIsExpanded() ? "bg-porscheblue border-porscheblue text-white" : "")}
                     {...{
@@ -116,14 +117,17 @@ function InnerToolsTable({year, vehicle, items, translations}: { year: number, v
           <tr _content-tools-table="" key={headerGroup.id} className="border-b-2 flex flex-row grow">
             {headerGroup.headers.map(header => (
               <th _content-tools-table="" className={clsx("text-left", header.id, header.column.columnDef.meta?.class)}
-                  key={header.id}>
+                  key={header.id}
+                  aria-sort={header.column.getIsSorted() === "asc" ? "ascending" : header.column.getIsSorted() === "desc" ? "descending" : undefined}>
                 {header.isPlaceholder ? null : (
-                  <div
+                  <button type="button"
                     className={
                       header.column.getCanSort()
                         ? 'cursor-pointer select-none inline-flex'
                         : ''
                     }
+                    // An unsortable column (the expander, the tool number) is not a control: no tab stop.
+                    disabled={!header.column.getCanSort()}
                     onClick={header.column.getToggleSortingHandler()}
                     title={
                       header.column.getCanSort()
@@ -143,7 +147,7 @@ function InnerToolsTable({year, vehicle, items, translations}: { year: number, v
                       header.column.columnDef.header,
                       header.getContext()
                     )}
-                  </div>
+                  </button>
                 )}
               </th>
             ))}
@@ -225,7 +229,7 @@ export function ToolsTable({ tools, translations}: {
         <div _content-tools-table="" className="flex flex-row py-1.5 justify-between items-center mx-4 cursor-pointer" onClick={toggleToolsTableVisible}>
           <span _content-tools-table="" className="font-bold text-porschegrey">Tools</span>
           <span _content-tools-table="" className="grow h-max"/>
-          <button _content-tools-table="">{arrow}</button>
+          <button _content-tools-table="" aria-label="Show tools" aria-expanded={isToolsTableVisible}>{arrow}</button>
         </div>
       </div>
       <div _content-tools-table="" className={clsx(isToolsTableVisible ? "block" : "hidden")} id={"tools-table"}>

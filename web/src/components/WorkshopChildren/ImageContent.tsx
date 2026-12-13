@@ -43,7 +43,7 @@ export function ImageContent({
     <div _content-image="" className={"image-container"}>
       <div _content-image="" className={"image-preview"}>
         <Image _content-image="" id={id} src={GetWorkshopImageUrl(key, "large")}
-               alt={"picture-with-legend"} width={inTable?180:640} height={0}/>
+               alt={title ?? ""} width={inTable?180:640} height={0}/>
         <span _content-image=""></span>
       </div>
       <div _content-image="" className={"image-title"}>{title}</div>

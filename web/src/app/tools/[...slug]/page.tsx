@@ -57,11 +57,11 @@ export default function Home() {
       <div className={clsx("grid w-full grid-rows-[7rem,100%] grid-cols-1 bg-zinc-100")}>
         <div id="navBar" className={clsx("row-span-1 col-span-5 bg-white inline-flex items-center")}>
           <div className={clsx("flex pt-3 pb-3 bg-white")}>
-            <div
+            <button type="button" aria-label="Back"
               className={clsx("p-1.5 bg-zinc-700 text-white my-auto hover:bg-red-700 transition-colors duration-300 ease-in-out cursor-pointer")}
               onClick={back}>
               <ArrowBack className={clsx('m-auto')}/>
-            </div>
+            </button>
             <span
               className={clsx("text-xl font-bold my-auto pl-4")}>{toolData.title} {toolData.tool_number_pag}</span>
           </div>
@@ -119,7 +119,7 @@ export default function Home() {
                         <span className="title-link" title={distributor.name}>{distributor.name}</span>
                       </td>
                       <td>
-                        <button type="button"
+                        <button type="button" aria-label="Supplier details"
                                 className={clsx("inline-flex py-2 h-btn w-btn items-center justify-center",
                                   "transition-colors duration-700 ease-in-out",
                                   "border-porschegrey text-porschegrey hover:text-porschered")}
@@ -158,10 +158,10 @@ export default function Home() {
                                    className="flex flex-col bg-white w-[800px] backdrop-blur-2xl duration-300 ease-out data-[closed]:transform-[scale(95%)] data-[closed]:opacity-0"
                       >
                           <DialogTitle as="div"
-                                       className="inline-flex flex-auto text-white font-bold bg-porschelightgrey px-[30px] pt-[25px] pb-[15px]">
+                                       className="inline-flex flex-auto text-white font-bold bg-porschegrey px-[30px] pt-[25px] pb-[15px]">
                               Supplier {supplierDetailsModal.name}
                               <div className={"grow"}/>
-                              <button onClick={() => setSupplierDetailsModal(undefined)}>
+                              <button aria-label="Close" onClick={() => setSupplierDetailsModal(undefined)}>
                                   <CloseIcon/>
                               </button>
                           </DialogTitle>

@@ -25,9 +25,9 @@ export function AccessGate({children}: { children: React.ReactNode }) {
             This Workbook is invite-only. Ask its owner to invite the address you signed in with:
           </p>
           {me.email && (
-            <p className={clsx("mt-4 select-all break-all rounded-sm bg-white/10 px-3 py-2 font-mono text-[14px] text-brass")}>{me.email}</p>
+            <p className={clsx("mt-4 select-all break-all rounded-sm bg-white/10 px-3 py-2 font-mono text-[14px] text-white")}>{me.email}</p>
           )}
-          <p className={clsx("mt-4 text-sm leading-relaxed text-white/45")}>
+          <p className={clsx("mt-4 text-sm leading-relaxed text-white/50")}>
             If you chose Hide My Email when signing in with Apple, this private address is the one to pass on.
           </p>
           <button onClick={() => window.location.reload()}

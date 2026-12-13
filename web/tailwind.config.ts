@@ -29,7 +29,7 @@ const config: Config = {
         'line': '#E6E6E4',       // hairline dividers
         'muted': '#6B6E73',      // secondary text
         'brass': '#C0862C',      // single heritage accent
-        'brass-dim': '#9A6D24',
+        'brass-dim': '#855E1F',     // accent as text on paper, white and brass-wash (5:1)
         'brass-wash': '#F6EEDD', // faint accent fill (active row)
         // Porsche palette retained for the document viewer / legacy pieces.
         'cat1': 'rgb(255, 210, 50)',

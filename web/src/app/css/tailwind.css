@@ -156,8 +156,9 @@ html {
   color: rgb(33, 37, 41);
 }
 
-*:focus {
-  outline: none;
+:focus-visible {
+  outline: 2px solid #C0862C;
+  outline-offset: 2px;
 }
 
 *, *:before, *:after {

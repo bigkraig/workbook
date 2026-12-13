@@ -66,9 +66,10 @@ function InnerPartsTable({items, translations}: { items: Part[], translations: M
           <tr _content-parts-table="" key={headerGroup.id} className="border-b-2 flex flex-row grow">
             {headerGroup.headers.map(header => (
               <th _content-parts-table="" className={clsx("text-left", header.id, header.column.columnDef.meta?.class)}
-                  key={header.id}>
+                  key={header.id}
+                  aria-sort={header.column.getIsSorted() === "asc" ? "ascending" : header.column.getIsSorted() === "desc" ? "descending" : undefined}>
                 {header.isPlaceholder ? null : (
-                  <div
+                  <button type="button"
                     className={
                       header.column.getCanSort()
                         ? 'cursor-pointer select-none inline-flex'
@@ -93,7 +94,7 @@ function InnerPartsTable({items, translations}: { items: Part[], translations: M
                       header.column.columnDef.header,
                       header.getContext()
                     )}
-                  </div>
+                  </button>
                 )}
               </th>
             ))}
@@ -162,7 +163,7 @@ export function PartsTable({parts, translations}: {
         <div _content-parts-table="" className="flex flex-row py-1.5 justify-between items-center mx-4 cursor-pointer" onClick={togglePartsTableVisible}>
           <span _content-parts-table="" className="font-bold text-porschegrey">Parts</span>
           <span _content-parts-table="" className="grow h-max"/>
-          <button _content-parts-table="">{arrow}</button>
+          <button _content-parts-table="" aria-label="Show parts" aria-expanded={isPartsTableVisible}>{arrow}</button>
         </div>
       </div>
       <div _content-parts-table="" className={clsx(isPartsTableVisible ? "block" : "hidden")} is={"parts-table"}>

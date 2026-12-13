@@ -21,6 +21,8 @@ export default function Home() {
   let [workshopLiterature, setWorkshopLiterature] = useState<IWorkshopLiterature>()
   let [translations, setTranslations] = useState<Map<string, string>>()
 
+  const [failed, setFailed] = useState(false);
+
   const [isToolsTableVisible, setToolsTableVisible] = useState(false);
 
   function toggleToolsTableVisible() {
@@ -43,18 +45,37 @@ export default function Home() {
     if (!hkap_id) {
       return
     }
+    setFailed(false);
 
     GetWorkshopLiterature(hkap_id)
       .then(content => setWorkshopLiterature(content))
-      .catch(err => console.error('Failed to load workshop literature:', err));
+      .catch(err => {
+        console.error('Failed to load workshop literature:', err);
+        setFailed(true);
+      });
     GetTranslations()
       .then(content => setTranslations(content))
-      .catch(err => console.error('Failed to load translations:', err));
+      .catch(err => {
+        console.error('Failed to load translations:', err);
+      });
   }, [hkap_id])
+
+  const docTitle = workshopLiterature?.title;
+  useEffect(() => {
+    if (docTitle) {
+      document.title = `${docTitle} · Workbook`;
+    }
+    // Leaving the document gives the tab its plain name back.
+    return () => { document.title = "Workbook"; };
+  }, [docTitle])
+
+  if (failed) {
+    return <p role="alert">This document couldn't be loaded.</p>
+  }
 
   if (!workshopLiterature || !translations) {
     return (
-      <div className={clsx("min-h-screen bg-paper")}>
+      <div role="status" aria-label="Loading document" className={clsx("min-h-screen bg-paper")}>
         <div className={clsx("flex items-center gap-3 border-b border-line bg-white px-3 py-2.5")}>
           <div className={clsx("size-9 shrink-0 rounded-sm bg-ink/90")}/>
           <div className={clsx("h-4 w-56 max-w-[60vw] animate-pulse rounded bg-line")}/>
@@ -89,7 +110,7 @@ export default function Home() {
         <header className={clsx("sticky top-0 z-20 flex items-center gap-3 border-b border-line bg-white px-3 py-2.5 print:hidden")}>
           <button onClick={back} aria-label="Back"
                   className={clsx("inline-flex size-9 shrink-0 items-center justify-center rounded-sm bg-ink text-white",
-                                  "transition-colors hover:bg-brass focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass")}>
+                                  "transition-colors hover:bg-brass hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass")}>
             <ArrowBack fontSize="small"/>
           </button>
           <span className={clsx("inline-flex items-center justify-center min-w-[2.6rem] px-1.5 py-1 rounded-sm font-mono text-[11px] leading-none tracking-wide", badgeCls)}>
@@ -98,7 +119,7 @@ export default function Home() {
           {workshopLiterature.kdnr && (
             <span className={clsx("shrink-0 font-mono text-[13px] text-brass-dim")}>{workshopLiterature.kdnr}</span>
           )}
-          <span className={clsx("truncate text-[15px] font-medium text-ink")}>{workshopLiterature.title}</span>
+          <h1 className={clsx("truncate text-[15px] font-medium text-ink")}>{workshopLiterature.title}</h1>
           {/* A document converted from a PDF keeps the PDF as its original; the bar is always in reach. */}
           {String(workshopLiterature.fileFormat).toLowerCase() == "xml" && workshopLiterature.mediaCloudFileId && (
             <a href={GetMediaImageUrl(workshopLiterature.mediaCloudFileId)} target="_blank" rel="noreferrer"

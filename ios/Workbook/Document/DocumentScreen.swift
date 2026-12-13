@@ -55,7 +55,7 @@ struct DocumentScreen: View {
         .background(Theme.paper)
         .navigationTitle(model.state.value?.title ?? summary.title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarBackgroundVisibility(.visible, for: .navigationBar)
         .toolbar { toolbar(model) }
         .task(id: "\(summary.hkapId)#\(settings.sessionGeneration)") {
             await model.load(api: API(settings: settings))

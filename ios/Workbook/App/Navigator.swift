@@ -50,7 +50,8 @@ final class Navigator {
     /// UI strings the server's documents refer to by key (`$LblFrom$`).
     var translations: [String: String] = [:]
 
-    private var models: [String: DocumentModel] = [:]
+    /// Not observed: `model(for:)` fills it while a view's body runs, and nothing draws from the dictionary itself.
+    @ObservationIgnored private var models: [String: DocumentModel] = [:]
 
     struct Recent: Codable, Hashable, Identifiable {
         let vehicle: Vehicle

@@ -74,7 +74,7 @@ export function DocumentSelection({documentType, aposNumber, inline, translation
               <p
                 // https://tailwindcss.com/docs/hover-focus-and-other-states#placeholder-text
                 className={clsx('px-4 py-2.5 p-1.5 pr-4 m-auto text-left bg-zinc-50 w-full ',
-                  selectedDocument?.title ? "text-zinc-900" : "text-zinc-400")}>
+                  selectedDocument?.title ? "text-zinc-900" : "text-zinc-500")}>
                 {selectedDocument?.title ? `${selectedDocument.vehicle_component} ${selectedDocument?.title}` : "Please select a target document"}
               </p>
               <div className={clsx('bg-zinc-700 text-white h-full flex aspect-square')}>

@@ -93,7 +93,7 @@ function DocumentsList({documents}: { documents: IDocument[] }) {
                href={href}
                className={clsx(
                  "group flex items-center gap-3 px-4 py-2.5",
-                 "hover:bg-white focus:bg-white focus-visible:outline-none transition-colors",
+                 "hover:bg-white focus:bg-white transition-colors",
                )}>
               <TypeBadge type={doc.document_type}/>
               {doc.file_format == "pdf"
@@ -122,6 +122,7 @@ export default function Index({location, vehicle, year}: Params) {
   let [query, setQuery] = useState<string>("")
   let [searchResults, setSearchResults] = useState<IDocument[] | null>(null)
   let [searching, setSearching] = useState<boolean>(false)
+  const [searchFailed, setSearchFailed] = useState<boolean>(false)
   const searchAbortRef = useRef<AbortController | null>(null)
 
   // Base list, cached by (location, vehicle, year). A component (location) shows its
@@ -152,6 +153,7 @@ export default function Index({location, vehicle, year}: Params) {
       searchAbortRef.current?.abort()
       setSearchResults(null)
       setSearching(false)
+      setSearchFailed(false)
       return
     }
 
@@ -160,6 +162,7 @@ export default function Index({location, vehicle, year}: Params) {
       const ctrl = new AbortController()
       searchAbortRef.current = ctrl
       setSearching(true)
+      setSearchFailed(false)
       const req = location
         ? SearchDocumentsInSubtree(location, q, ctrl.signal)
         : SearchDocumentsByVehicle(year, vehicle, q, ctrl.signal)
@@ -173,6 +176,7 @@ export default function Index({location, vehicle, year}: Params) {
         .catch(err => {
           if (err?.name === 'AbortError') return
           setSearchResults([])
+          setSearchFailed(true)
           setSearching(false)
         })
     }, 250)
@@ -207,11 +211,11 @@ export default function Index({location, vehicle, year}: Params) {
           <LibraryBooksIcon fontSize="small" className={clsx("text-white/55")}/>
           <span className={clsx("font-mono text-[12px] uppercase tracking-[0.14em] text-white")}>Workshop literature</span>
           {isSearching && searching && (
-            <span className={clsx("flex items-center gap-1.5 text-xs text-white/60")}>
+            <span role="status" className={clsx("flex items-center gap-1.5 text-xs text-white/60")}>
               <span className={clsx("size-1.5 rounded-full bg-brass animate-pulse")}/> Searching…
             </span>
           )}
-          <span className={clsx("ml-auto md:ml-0 font-mono text-[11px] font-semibold leading-none px-2 py-1 rounded-full bg-brass text-ink tabular-nums")}>{displayed.length}</span>
+          <span aria-live="polite" className={clsx("ml-auto md:ml-0 font-mono text-[11px] font-semibold leading-none px-2 py-1 rounded-full bg-brass text-ink tabular-nums")}>{displayed.length}</span>
         </div>
 
         <div className={clsx("w-full md:w-auto")}>
@@ -220,7 +224,7 @@ export default function Index({location, vehicle, year}: Params) {
                                "aria-disabled:opacity-60")}
                aria-disabled={!canSearch}>
             <SearchIcon fontSize="small" className={clsx("text-muted")}/>
-            <input autoComplete="off" type="search"
+            <input autoComplete="off" type="search" aria-label="Search documents"
                    className={clsx("w-full bg-transparent py-1.5 outline-none placeholder:text-muted disabled:text-muted",
                                    "text-base md:w-[26rem] md:text-sm")}
                    placeholder={searchPlaceholder}
@@ -242,7 +246,9 @@ export default function Index({location, vehicle, year}: Params) {
 
       <div className={clsx("w-full h-full flex flex-col overflow-y-auto")} id={documentsDiv}
            onClick={saveToLocalStorage}>
-        {isSearching && !searching && (searchResults?.length ?? 0) === 0 ? (
+        {isSearching && !searching && searchFailed ? (
+          <p role="alert">Search failed. Try again.</p>
+        ) : isSearching && !searching && (searchResults?.length ?? 0) === 0 ? (
           <InfoState title={`No documents match “${query}”`}
                      hint={location ? "Try a different term, or clear the section to search the whole vehicle." : "Try a different term."}/>
         ) : (

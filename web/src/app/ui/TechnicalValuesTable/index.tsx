@@ -58,7 +58,7 @@ function InnerTechnicalValuesTable({items, translations}: { items: Techvalue[], 
       cell: ({row, getValue}) => (
         <div>
           {row.getCanExpand() && row.getValue("images") ? (
-            <button className={clsx("rounded-full border flex items-center justify-center w-8 h-8",
+            <button aria-label="Show details" aria-expanded={row.getIsExpanded()} className={clsx("rounded-full border flex items-center justify-center w-8 h-8",
               row.getIsExpanded() ? "bg-porscheblue border-porscheblue text-white" : "")}
                     {...{
                       onClick: row.getToggleExpandedHandler(),
@@ -121,14 +121,17 @@ function InnerTechnicalValuesTable({items, translations}: { items: Techvalue[], 
           <tr key={headerGroup.id} className="border-b-2 flex flex-row grow">
             {headerGroup.headers.map(header => (
               <th className={clsx("text-left", header.id, header.column.columnDef.meta?.class,
-              )} key={header.id}>
+              )} key={header.id}
+                  aria-sort={header.column.getIsSorted() === "asc" ? "ascending" : header.column.getIsSorted() === "desc" ? "descending" : undefined}>
                 {header.isPlaceholder ? null : (
-                  <div
+                  <button type="button"
                     className={
                       header.column.getCanSort()
                         ? 'cursor-pointer select-none inline-flex'
                         : ''
                     }
+                    // An unsortable column (the expander, the tool number) is not a control: no tab stop.
+                    disabled={!header.column.getCanSort()}
                     onClick={header.column.getToggleSortingHandler()}
                     title={
                       header.column.getCanSort()
@@ -148,7 +151,7 @@ function InnerTechnicalValuesTable({items, translations}: { items: Techvalue[], 
                       header.column.columnDef.header,
                       header.getContext()
                     )}
-                  </div>
+                  </button>
                 )}
               </th>
             ))}
@@ -227,7 +230,7 @@ export function TechnicalValuesTable({values, translations}: {
              onClick={toggleTechValuesTableVisible}>
           <span _content-technical-values-table="" className="font-bold text-porschegrey">Technical values</span>
           <span _content-technical-values-table="" className="grow h-max"/>
-          <button _content-technical-values-table="">{arrow}</button>
+          <button _content-technical-values-table="" aria-label="Show technical values" aria-expanded={isTechValuesTableVisible}>{arrow}</button>
         </div>
       </div>
       <div _content-technical-values-table="" className={clsx(isTechValuesTableVisible ? "block" : "hidden")} id={"technical-values-table"}>

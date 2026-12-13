@@ -50,12 +50,12 @@ export default function PeoplePage() {
     }
   }
 
-  const field = "min-w-0 rounded-sm border border-line bg-white px-3 py-2 text-[15px] text-ink placeholder:text-muted/70 focus:border-brass focus:outline-none";
+  const field = "min-w-0 rounded-sm border border-line bg-white px-3 py-2 text-[15px] text-ink placeholder:text-muted focus:border-brass focus:outline-none";
 
   return (
     <div className={clsx("min-h-screen bg-paper")}>
       <header className={clsx("flex items-center gap-3 border-b border-line bg-white px-4 py-3")}>
-        <Link href="/" className={clsx("rounded-sm bg-ink px-3 py-1.5 text-[13px] text-white transition-colors hover:bg-brass")}>← Garage</Link>
+        <Link href="/" className={clsx("rounded-sm bg-ink px-3 py-1.5 text-[13px] text-white transition-colors hover:bg-brass hover:text-ink")}>← Garage</Link>
         <h1 className={clsx("text-[17px] font-medium text-ink")}>People</h1>
         {me?.email && <span className={clsx("ml-auto truncate font-mono text-[12px] text-muted")}>{me.email}</span>}
       </header>
@@ -86,7 +86,7 @@ export default function PeoplePage() {
                        placeholder="Who is this? (optional)" aria-label="Note"
                        className={clsx(field, "sm:flex-[2]")}/>
                 <button type="submit" disabled={busy}
-                        className={clsx("rounded-sm bg-ink px-4 py-2 text-[14px] font-medium text-white transition-colors hover:bg-brass disabled:opacity-50")}>
+                        className={clsx("rounded-sm bg-ink px-4 py-2 text-[14px] font-medium text-white transition-colors hover:bg-brass hover:text-ink disabled:opacity-50")}>
                   Invite
                 </button>
               </div>

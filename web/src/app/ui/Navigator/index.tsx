@@ -23,7 +23,7 @@ function RootHeader() {
           <WorkbookMark className={clsx("h-9 w-9 md:h-11 md:w-11")}/>
         </div>
         <p className={clsx("mt-2.5 font-mono text-base md:text-lg uppercase tracking-[0.32em] text-white")}>Workbook</p>
-        <p className={clsx("mt-1 text-[11px] text-white/45")}>Service reference</p>
+        <p className={clsx("mt-1 text-[11px] text-white/50")}>Service reference</p>
       </Link>
       {/* Owners manage who else gets in. */}
       {me?.owner && (
@@ -135,7 +135,7 @@ function NavLinks(params: Params) {
   if (!params.navLinks) return <div id={navigatorDiv} className={clsx("w-full h-full overflow-y-auto")}/>
 
   return (
-    <div id={navigatorDiv} className={clsx("w-full h-full overflow-y-auto py-1")}>
+    <nav aria-label="Manual sections" id={navigatorDiv} className={clsx("w-full h-full overflow-y-auto py-1")}>
       {
         params.navLinks.map((link: NavigatorLink, index) => {
           // The current folder is the header of the list; its children are offset
@@ -175,6 +175,7 @@ function NavLinks(params: Params) {
               href={link.href}
               key={link.text}
               className={className}
+              aria-current={link.selected ? "page" : undefined}
               id={linkedVisualization}
               onClick={link.kind == "drive_file" ? saveToLocalStorage : resetLocalStorage}
             >
@@ -188,7 +189,7 @@ function NavLinks(params: Params) {
           );
         })
       }
-    </div>
+    </nav>
   );
 }
 

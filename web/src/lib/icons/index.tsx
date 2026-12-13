@@ -37,6 +37,7 @@ function PorscheIcon({ligature, props}: {
 
   return <i
     {...ct}
+    aria-hidden="true"
     className={clsx(PorscheAftersales.className, props.size ? props.size : "text-2xl", props.color ?? props.color)}
     onClick={props.onclick}>
     {ligature}

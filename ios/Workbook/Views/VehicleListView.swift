@@ -61,7 +61,7 @@ struct VehicleListView: View {
             }
         }
         .background(Theme.ink.ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .toolbarVisibility(.hidden, for: .navigationBar)
         .task(id: settings.sessionGeneration) { await load() }
         .sheet(isPresented: $showSettings) { SettingsView() }
     }
