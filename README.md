@@ -101,3 +101,8 @@ make build          # build without pushing
 Images: `registry.bigkraig.com/workbook-api`, `registry.bigkraig.com/workbook-web`
 
 Tagged with semver (`0.1.0`) and git short hash (`abc1234`).
+
+## TestFlight
+
+Run `ios/scripts/testflight.sh` to release to all existing groups. See the
+[standard release process](ios/TestFlightUpdates/README.md) for prerequisites, review and retries.

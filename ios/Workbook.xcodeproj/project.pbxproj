@@ -20,6 +20,7 @@
 		7A6C00F46955F4C24E1C57FE /* DocumentModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7349A018480E2B9120571F0 /* DocumentModel.swift */; };
 		91CE80207CDBEA3BA21E5065 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B5BAD4424329DA5DC4073346 /* Assets.xcassets */; };
 		930722EE96B0C432D5B08834 /* DocumentScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26B46DE10C33D7B3CE0BAD2E /* DocumentScreen.swift */; };
+		9BC08D69AD357EF58D907A9A /* TestFlightUpdates in Frameworks */ = {isa = PBXBuildFile; productRef = B86EC2EBBDAC783D79E91193 /* TestFlightUpdates */; };
 		9F955FEE5986487EAE2E90DB /* ContentViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE10F599C938B0B706D8291C /* ContentViews.swift */; };
 		A4F39C9F71D5CF0D4F6DF60C /* ClientEvents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70BF1953A1BB2CEE1CCE5210 /* ClientEvents.swift */; };
 		A5CB969D508B6BF9966D283D /* WorkbookApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F55B255F5C122D981CCB5B04 /* WorkbookApp.swift */; };
@@ -43,6 +44,7 @@
 		50262858BF502C3ABA1FAEC9 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		5B26EEAD5604E7E878A50B6F /* VehicleListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VehicleListView.swift; sourceTree = "<group>"; };
 		5E0F196F51370B63BE434A51 /* PeopleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeopleView.swift; sourceTree = "<group>"; };
+		6D7A44741DF59D8EF65EFECD /* TestFlightUpdates */ = {isa = PBXFileReference; lastKnownFileType = folder; name = TestFlightUpdates; path = TestFlightUpdates; sourceTree = SOURCE_ROOT; };
 		70BF1953A1BB2CEE1CCE5210 /* ClientEvents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientEvents.swift; sourceTree = "<group>"; };
 		72AF7D1E0BA272738BF1B451 /* Content.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Content.swift; sourceTree = "<group>"; };
 		84DBD5ED9BE448F9BF98404D /* InlineHTML.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InlineHTML.swift; sourceTree = "<group>"; };
@@ -59,6 +61,17 @@
 		F1C66775AD73EA1705371C7F /* Workbook.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Workbook.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F55B255F5C122D981CCB5B04 /* WorkbookApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkbookApp.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		CEC0817E0286F2554F3DD382 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9BC08D69AD357EF58D907A9A /* TestFlightUpdates in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		184438FD258374EB5AC2CE6C /* App */ = {
@@ -84,6 +97,7 @@
 		476752DC536A5D719411EDFF = {
 			isa = PBXGroup;
 			children = (
+				D9E7FECFEEEB259D83624686 /* Packages */,
 				9B1151D4A63AEDA856529957 /* Workbook */,
 				665C958E4EA3978FEEBB4B98 /* Products */,
 			);
@@ -146,6 +160,14 @@
 			path = Workbook;
 			sourceTree = "<group>";
 		};
+		D9E7FECFEEEB259D83624686 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				6D7A44741DF59D8EF65EFECD /* TestFlightUpdates */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
 		E3EC4FD4310E8E5968E20178 /* Model */ = {
 			isa = PBXGroup;
 			children = (
@@ -165,6 +187,7 @@
 			buildPhases = (
 				23F27FC8BD6598A66BD911BB /* Sources */,
 				5B689ABBE5808478EE298B37 /* Resources */,
+				CEC0817E0286F2554F3DD382 /* Frameworks */,
 			);
 			buildRules = (
 			);
@@ -172,6 +195,7 @@
 			);
 			name = Workbook;
 			packageProductDependencies = (
+				B86EC2EBBDAC783D79E91193 /* TestFlightUpdates */,
 			);
 			productName = Workbook;
 			productReference = F1C66775AD73EA1705371C7F /* Workbook.app */;
@@ -200,6 +224,9 @@
 			);
 			mainGroup = 476752DC536A5D719411EDFF;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				48FBA6C9CB2A9E91C905205F /* XCLocalSwiftPackageReference "TestFlightUpdates" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 665C958E4EA3978FEEBB4B98 /* Products */;
 			projectDirPath = "";
@@ -437,6 +464,20 @@
 			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		48FBA6C9CB2A9E91C905205F /* XCLocalSwiftPackageReference "TestFlightUpdates" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = TestFlightUpdates;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		B86EC2EBBDAC783D79E91193 /* TestFlightUpdates */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = TestFlightUpdates;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 88B30C2575DEFE528A20A1BA /* Project object */;
 }

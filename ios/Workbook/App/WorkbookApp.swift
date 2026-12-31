@@ -1,4 +1,5 @@
 import SwiftUI
+import TestFlightUpdates
 
 @main
 struct WorkbookApp: App {
@@ -8,6 +9,7 @@ struct WorkbookApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .testFlightUpdates()
                 .environment(settings)
                 .environment(navigator)
                 .tint(Theme.brass)

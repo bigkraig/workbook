@@ -12,12 +12,17 @@ settings:
     DEVELOPMENT_TEAM: 96A2DBRK62
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
+packages:
+  TestFlightUpdates:
+    path: TestFlightUpdates
 targets:
   Workbook:
     type: application
     platform: iOS
     sources:
       - Workbook
+    dependencies:
+      - package: TestFlightUpdates
     settings:
       base:
         # com.birdstreetexotics.workbook is the Sign in with Apple *Services ID* used by the
